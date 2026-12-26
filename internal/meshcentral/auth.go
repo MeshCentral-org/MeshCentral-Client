@@ -486,6 +486,7 @@ func replied() {
 }
 
 func handleAuthCookieCommand(command map[string]interface{}) {
+	defer settings.authCookies.Add(1)
 	// A session logged in with an auth cookie reconnects with the renewed one,
 	// the original expires after an hour.
 	if settings.AuthCookie != "" {

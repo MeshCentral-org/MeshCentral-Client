@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -272,15 +273,54 @@ loop:
 	return inputClosed, sessErr
 }
 
-// maxShellReconnectAttempts bounds how many times a dropped shell session
-// will be redialed before giving up, so a permanently unreachable server
-// produces a clear final message instead of retrying silently forever.
+// maxShellReconnectAttempts bounds how many times in a row a dropped shell
+// session will be redialed before giving up, so a permanently unreachable
+// server produces a clear final message instead of retrying silently forever.
 const maxShellReconnectAttempts = 8
+
+// shellSettled is how long a session has to last for its drop to count as a
+// new one rather than another failed attempt.
+const shellSettled = time.Minute
+
+// termReset undoes what a program in a lost session may have left on: the
+// alternate screen, hidden cursor, application cursor keys, mouse reports,
+// bracketed paste and colors.
+const termReset = "\x1b[?1047l\x1b[?25h\x1b[?1l\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[m"
+
+// awaitControl waits at least backoff and until the control connection, which
+// asks the device to join a tunnel, is known to work: a drop takes it along,
+// e.g. when the computer sleeps, and it may not have noticed yet. The reply
+// waited for also renews the cookies tunnels need, which expire within the
+// hour. It ends with an error once the control connection is given up. Keys
+// typed meanwhile are dropped, not run by the next shell; inputClosed is set
+// once input ends.
+func awaitControl(input <-chan []byte, backoff time.Duration) (inputClosed bool, err error) {
+	seen := settings.authCookies.Load()
+	send([]byte(`{"action":"authcookie"}`)) // if it's down, its reconnect asks
+	ready := time.Now().Add(backoff)
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case _, ok := <-input:
+			if !ok {
+				return true, nil
+			}
+		case <-tick.C:
+			if settings.closing.Load() {
+				return false, errors.New("the server connection was closed")
+			}
+			if settings.authCookies.Load() != seen && time.Now().After(ready) {
+				return false, nil
+			}
+		}
+	}
+}
 
 // RunShell runs an interactive shell on nodeID (protocol 1 is the device's
 // default shell, 6 PowerShell on Windows agents) between in and out,
-// redialing if the tunnel drops. It returns once in hits EOF, the remote shell
-// exits, or the session can't be restored. ask has the device's local user
+// starting a new one if the tunnel drops. It returns once in hits EOF, the
+// remote shell exits, or no new one can be started. ask has the device's local user
 // allow it first, on top of what the server's consent policy requires, and
 // again on reconnects. size reports the terminal size, resize (may be nil)
 // signals that it changed. ev's Recorded is called again on reconnects.
@@ -309,23 +349,37 @@ func RunShell(nodeID string, protocol int, ask bool, in io.Reader, out io.Writer
 		}
 	}()
 
+	opened := false
 	backoff := time.Second
 	for attempt := 1; ; attempt++ {
 		wsConn, err := dialTunnel(nodeID, 1)
-		if err != nil {
+		if err != nil && !opened {
 			return fmt.Errorf("unable to connect to server: %w", err)
 		}
-
-		inputClosed, err := runShellSession(wsConn, protocol, ask, input, out, size, resize, ev)
-		if inputClosed || err == nil {
-			return nil
+		if err == nil {
+			opened = true
+			start := time.Now()
+			var inputClosed bool
+			inputClosed, err = runShellSession(wsConn, protocol, ask, input, out, size, resize, ev)
+			if inputClosed || err == nil {
+				return nil
+			}
+			if time.Since(start) >= shellSettled {
+				attempt, backoff = 1, time.Second
+			}
+			fmt.Fprintf(out, termReset+"\r\n[reconnect] Session lost (%v), starting a new shell once connected...\r\n", err)
 		}
 		if attempt >= maxShellReconnectAttempts {
 			return fmt.Errorf("session lost (%v), giving up after %d attempts", err, maxShellReconnectAttempts)
 		}
 
-		fmt.Fprintf(out, "\r\n[reconnect] Session lost (%v), retrying...\r\n", err)
-		time.Sleep(backoff)
+		inputClosed, err := awaitControl(input, backoff)
+		if inputClosed {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("session lost, %w", err)
+		}
 		if backoff < 15*time.Second {
 			backoff *= 2
 		}

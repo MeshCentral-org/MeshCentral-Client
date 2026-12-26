@@ -111,6 +111,7 @@ type Settings struct {
 	readerDone      chan struct{}
 	cancelDial      context.CancelFunc
 	initialAuthDone bool
+	authCookies     atomic.Int64 // authcookie replies so far, each renews ACookie and RCookie
 }
 
 var settings Settings
