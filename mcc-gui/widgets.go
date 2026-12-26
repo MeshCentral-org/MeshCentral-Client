@@ -197,13 +197,17 @@ func contrast(a, b *qt.QColor) float64 {
 }
 
 func luminance(c *qt.QColor) float64 {
-	lin := func(v float32) float64 {
+	return luminanceRGB(float64(c.RedF()), float64(c.GreenF()), float64(c.BlueF()))
+}
+
+func luminanceRGB(r, g, b float64) float64 {
+	lin := func(v float64) float64 {
 		if v <= 0.04045 {
-			return float64(v) / 12.92
+			return v / 12.92
 		}
-		return math.Pow((float64(v)+0.055)/1.055, 2.4)
+		return math.Pow((v+0.055)/1.055, 2.4)
 	}
-	return 0.2126*lin(c.RedF()) + 0.7152*lin(c.GreenF()) + 0.0722*lin(c.BlueF())
+	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
 }
 
 func drawText(p *qt.QPainter, x, y float64, s string) {

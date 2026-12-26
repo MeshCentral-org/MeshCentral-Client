@@ -16,6 +16,7 @@ import (
 
 	qt "github.com/mappu/miqt/qt6"
 
+	"github.com/lexpaval/mesh-central-client-go/internal/config"
 	"github.com/lexpaval/mesh-central-client-go/internal/meshcentral"
 )
 
@@ -402,7 +403,25 @@ func (sp *settingsPage) build() {
 		})
 		return c
 	}
-	section("Appearance").AddRow3("Theme", combo("theme", themes, applyTheme).QWidget)
+	look := section("Appearance")
+	look.AddRow3("Theme", combo("theme", themes, applyTheme).QWidget)
+	branding := qt.NewQCheckBox3("Show the server's logo, title and icon")
+	branding.SetToolTip("What its administrator set for the web UI: titlePicture, title and pwaLogo in config.json")
+	showBranding := func() {
+		branding.BlockSignals(true)
+		branding.SetChecked(pref("branding") != "off")
+		branding.BlockSignals(false)
+	}
+	showBranding()
+	sp.syncs = append(sp.syncs, showBranding)
+	branding.OnToggled(func(on bool) {
+		setPref("branding", map[bool]string{true: "", false: "off"}[on])
+		applyBranding()
+		if p, ok := config.GetProfile(session.profile); on && connected && ok {
+			updateBranding(p.Server, session.insecure)
+		}
+	})
+	look.AddRowWithWidget(branding.QWidget)
 	devices := section("Devices")
 	devices.AddRow3("Double-click a device", combo("deviceAction", deviceActions, nil).QWidget)
 	devices.AddRow3("Shell on Windows", combo("windowsShell", windowsShells, nil).QWidget)

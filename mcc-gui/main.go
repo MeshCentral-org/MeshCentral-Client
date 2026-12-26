@@ -4,11 +4,13 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
+	"image"
 	"maps"
 	"net"
 	"net/url"
@@ -162,7 +164,7 @@ func main() {
 	}
 
 	win = qt.NewQMainWindow2()
-	win.SetWindowTitle("MeshCentral Client")
+	win.SetWindowTitle(appName)
 	win.SetCentralWidget(buildUI())
 	win.Resize(1100, 700)
 	// Checks when a day has passed since the last, the app may run for days.
@@ -284,6 +286,7 @@ func watchPalette(w *qt.QMainWindow) {
 			}
 			rebuildRoutes()
 			rebuildRecent()
+			applyBranding()
 		}
 	})
 }
@@ -387,7 +390,9 @@ func buildUI() *qt.QWidget {
 	aboutBtn := iconButton("", "circle-info", "About")
 	aboutBtn.SetFlat(true)
 	aboutBtn.OnClicked(showAbout)
-	top := hbox(false, profileBar, connectBtn.QWidget)
+	topBrand = newBrandSpot(26, 160)
+	topBrand.w.SetContentsMargins(0, 0, 6, 0)
+	top := hbox(false, topBrand.w, profileBar, connectBtn.QWidget)
 	top.AddWidget2(statusLabel.QWidget, 1)
 	logBtn = iconButton("", "rectangle-list", "Show the log (Ctrl+Shift+L)")
 	logBtn.SetFlat(true)
@@ -560,6 +565,11 @@ func buildUI() *qt.QWidget {
 	recentHint.SetWordWrap(true)
 	recentPane := qt.NewQWidget2()
 	recentBox = qt.NewQVBoxLayout(recentPane)
+	startBrand = newBrandSpot(64, 320)
+	own, _, _ := image.Decode(bytes.NewReader(appIconPNG))
+	startBrand.set(own, true, appName)
+	startBrand.w.SetContentsMargins(0, 24, 0, 12)
+	recentBox.AddWidget3(startBrand.w, 0, qt.AlignHCenter)
 	recentBox.AddWidget(recentHint.QWidget)
 	recentBox.AddStretch()
 	recentScroll := qt.NewQScrollArea2()
@@ -962,6 +972,7 @@ func connect(insecure bool) {
 			logf("Connected to %s %s (profile %s), loading devices", p.Server, as, name)
 			restoreRoutes()
 			loadRecent()
+			updateBranding(p.Server, insecure)
 		})
 		if err != nil {
 			return
@@ -1043,6 +1054,11 @@ func setConnected(c bool) {
 		connectBtn.SetIcon(icon("right-to-bracket"))
 	}
 	profileBar.SetVisible(!c)
+	startBrand.w.SetVisible(!c)
+	if !c {
+		branding = meshcentral.Branding{}
+	}
+	applyBranding()
 	deviceBar.SetEnabled(c)
 	reloadBtn.SetEnabled(c)
 	addAgentBtn.SetEnabled(c)
@@ -2214,7 +2230,7 @@ func showAbout() {
 	ic.Delete()
 	size.Delete()
 	logo.SetAlignment(qt.AlignTop)
-	title := qt.NewQLabel3("MeshCentral Client")
+	title := qt.NewQLabel3(appName)
 	tf := title.Font()
 	tf.SetBold(true)
 	tf.SetPointSizeF(tf.PointSizeF() * 1.3)

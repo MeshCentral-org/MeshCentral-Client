@@ -86,6 +86,8 @@ One login covers every device. The desktop app and the CLI share profiles, crede
 
 **Session visibility.** Tabs and routes are marked when the server records the session. When a device asks its local user for consent, the tab shows the agent's message until access is granted. **User consent**, in the device's menu, toolbar and quick actions, asks the user even where the server doesn't require it: for the desktop, a shell or files, and for the desktop with or without a privacy bar on the device's screen, from which the user can end the session. As in the web UI, this only adds to the server's consent policy. The log keeps a line for each session start, consent, recording, end, and every control connection drop and reconnect.
 
+While connected, the window shows the **server's branding**: the logo, title and icon its administrator set for the web UI (`titlePicture`, `title` and `pwaLogo` in `config.json`; the title and icon need MeshCentral 1.1.31 or later). A server without any shows as MeshCentral, with the app's icon. Settings can turn it off.
+
 **Settings** apply immediately and are kept per profile: theme, the double-click action, how many lines terminals keep to scroll back to, auto-connect on start, and **route presets**. A preset sets a name, remote port and protocol, optional target host and the client to open: browser, SSH terminal, SFTP client, RDP client, any URL scheme (`sftp://`, `vnc://`, `smb://`) handled by the OS, a program with arguments (`%L`, `%P` and `%N` are the local address, local port and device name), or nothing. Presets appear in **Add route** and in quick actions.
 
 Screenshots come from a local dummy server with fictional devices; no real account or device is involved.
