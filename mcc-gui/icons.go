@@ -23,8 +23,14 @@ import (
 //go:embed icons/*.svg
 var iconFiles embed.FS
 
+// The app's icon and its simpler drawing for the smallest sizes, made from
+// docs/icon by package/icons.sh.
+//
 //go:embed Icon.png
 var appIconPNG []byte
+
+//go:embed Icon-small.png
+var appIconSmallPNG []byte
 
 // iconSizes are rendered for every icon, QIcon scales the nearest one.
 var iconSizes = []int{16, 18, 24, 32, 36, 48, 64}
@@ -178,10 +184,19 @@ func pixmapPNG(img image.Image) *qt.QPixmap {
 
 // appIcon is the window icon.
 func appIcon() *qt.QIcon {
-	pm := qt.NewQPixmap()
-	pm.LoadFromData4(appIconPNG, "PNG")
-	defer pm.Delete()
-	return qt.NewQIcon2(pm)
+	ic := qt.NewQIcon()
+	for _, src := range []struct {
+		png   []byte
+		sizes []int
+	}{{appIconSmallPNG, []int{16, 20}}, {appIconPNG, []int{24, 32, 48, 64, 128, 256, 512}}} {
+		pm := qt.NewQPixmap()
+		pm.LoadFromData4(src.png, "PNG")
+		for _, s := range src.sizes {
+			ic.AddPixmap(pm.ScaledToHeight2(s, qt.SmoothTransformation))
+		}
+		pm.Delete()
+	}
+	return ic
 }
 
 // osIconName picks the icon for an OS description, the one for base, the OS

@@ -52,7 +52,7 @@ windows)
 	# brings in <new> on the way.
 	export CGO_LDFLAGS CGO_CXXFLAGS="-include new"
 	# Exe icon, version info and manifest (DPI awareness, visual styles).
-	GOOS= GOARCH= CGO_ENABLED=0 go tool -modfile=tools.mod go-winres simply --arch "$arch" --icon mcc-gui/Icon.png --manifest gui \
+	GOOS= GOARCH= CGO_ENABLED=0 go tool -modfile=tools.mod go-winres simply --arch "$arch" --icon mcc-gui/Icon.ico --manifest gui \
 		--product-name "$name" --file-description "$name" --original-filename mcc-gui.exe \
 		--product-version "$APP_VERSION.$APP_BUILD" --file-version "$APP_VERSION.$APP_BUILD" --out mcc-gui/rsrc
 	trap 'rm -rf "$work"; rm -f mcc-gui/rsrc_windows_*.syso' EXIT
@@ -132,15 +132,7 @@ macos)
 		done
 	done
 
-	# An .icns holding the PNG as is, its size picks the entry type.
-	python3 - mcc-gui/Icon.png "$c/Resources/icon.icns" <<-'EOF'
-		import struct, sys
-		png = open(sys.argv[1], 'rb').read()
-		w = struct.unpack('>I', png[16:20])[0]
-		kind = {128: b'ic07', 256: b'ic08', 512: b'ic09', 1024: b'ic10'}[w]
-		entry = kind + struct.pack('>I', len(png) + 8) + png
-		open(sys.argv[2], 'wb').write(b'icns' + struct.pack('>I', len(entry) + 8) + entry)
-	EOF
+	cp mcc-gui/Icon.icns "$c/Resources/icon.icns"
 	cat > "$c/Info.plist" <<-EOF
 		<?xml version="1.0" encoding="UTF-8"?>
 		<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
