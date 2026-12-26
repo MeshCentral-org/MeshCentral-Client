@@ -61,10 +61,11 @@ func event(action, id string, pwr int) {
 }
 
 // The device toolbar names its buttons from the left as far as they fit,
-// then moves the rightmost to its ⋮ menu, so it never holds the device list
-// wider.
+// then moves the rightmost to its ⋮ menu, so it never holds the window wider.
 func TestDeviceBarFits(t *testing.T) {
 	ui(t, func() {
+		setConnected(true)
+		showStatus("alice @ mesh.example.com")
 		tabs.Window().Resize(1300, 700)
 		tabs.Window().Show()
 	})
@@ -73,8 +74,12 @@ func TestDeviceBarFits(t *testing.T) {
 	// which it shows.
 	at := func(width int) (named, shown []string) {
 		mainthread.Wait(func() {
-			qt.UnsafeNewQSplitter(devicePane.ParentWidget().UnsafePointer()).SetSizes([]int{width, 1300 - width})
+			w := tabs.Window()
+			w.Resize(w.Width()-deviceBar.Width()+width, 700)
 			settle()
+			if deviceBar.Width() != width {
+				t.Errorf("the toolbar is %d px wide, not %d", deviceBar.Width(), width)
+			}
 			if deviceBar.SizeHint().Width() > deviceBar.Width() {
 				t.Errorf("at %d px the toolbar wants %d", width, deviceBar.SizeHint().Width())
 			}
@@ -586,7 +591,7 @@ func TestProfilePrefs(t *testing.T) {
 	ui(t, func() {
 		refreshProfiles()
 		setPref("deviceAction", "files")
-		showLog(false)
+		showLog(true)
 		openSettings()
 		// The Settings tab's double-click choice.
 		action := func() string {
@@ -604,11 +609,11 @@ func TestProfilePrefs(t *testing.T) {
 		}
 
 		profileSel.SetCurrentIndex(profileSel.FindText("gui"))
-		if pref("deviceAction") != "" || logView.IsHidden() || action() != "Shell" {
+		if pref("deviceAction") != "" || !logView.IsHidden() || action() != "Shell" {
 			t.Errorf("gui has action %q, Settings %q, log hidden %v", pref("deviceAction"), action(), logView.IsHidden())
 		}
 		profileSel.SetCurrentIndex(profileSel.FindText("cli"))
-		if pref("deviceAction") != "files" || !logView.IsHidden() || action() != "Files" {
+		if pref("deviceAction") != "files" || logView.IsHidden() || action() != "Files" {
 			t.Errorf("cli back with action %q, Settings %q, log hidden %v", pref("deviceAction"), action(), logView.IsHidden())
 		}
 
@@ -631,14 +636,14 @@ func TestLegacyPrefs(t *testing.T) {
 	viper.Set("default_profile", "cli")
 	t.Cleanup(viper.Reset)
 	path := filepath.Join(t.TempDir(), "prefs.json")
-	os.WriteFile(path, []byte(`{"lastProfile": "gui", "deviceAction": "files", "hideLog": "1", "updateChecked": "5",
+	os.WriteFile(path, []byte(`{"lastProfile": "gui", "deviceAction": "files", "showLog": "1", "updateChecked": "5",
 		"routes/gui": "[r]", "recent/cli": "[c]"}`), 0o600)
 	ui(t, func() {
 		loadPrefs(path)
 		refreshProfiles()
 		loadPrefs(path) // as saved
 		for _, p := range []string{"cli", "gui"} {
-			if profilePref(p, "deviceAction") != "files" || profilePref(p, "hideLog") != "1" {
+			if profilePref(p, "deviceAction") != "files" || profilePref(p, "showLog") != "1" {
 				t.Errorf("%s got %v", p, prefs.profiles[p])
 			}
 		}
@@ -648,7 +653,7 @@ func TestLegacyPrefs(t *testing.T) {
 		if len(prefs.legacy) != 0 || pref("updateChecked") != "5" || pref("lastProfile") != "gui" {
 			t.Errorf("left %v, app's %v", prefs.legacy, prefs.m)
 		}
-		if profileSel.CurrentText() != "gui" || !logView.IsHidden() {
+		if profileSel.CurrentText() != "gui" || logView.IsHidden() {
 			t.Error("the last profile's settings didn't apply")
 		}
 	})
@@ -1072,17 +1077,80 @@ func TestRecentRouteReplay(t *testing.T) {
 
 func TestHideDevices(t *testing.T) {
 	ui(t, func() {
-		hideListBtn.Click()
-		if !devicePane.IsHidden() || showListBtn.IsHidden() || pref("hideDevices") == "" {
-			t.Error("the device list did not hide")
+		show := func() {
+			tabs.Window().Resize(1300, 700)
+			tabs.Window().Show()
+			settle()
 		}
-		buildUI()
-		if !devicePane.IsHidden() || showListBtn.IsHidden() {
-			t.Error("a rebuild showed the hidden device list")
+		// The arrow on the border stays, whichever way the list went.
+		check := func(what string, width int) {
+			t.Helper()
+			settle()
+			hidden := width == 0
+			if w := listSplit.Sizes()[0]; w != width || listHidden != hidden || devicePane.IsEnabled() == hidden || (pref("hideDevices") != "") != hidden || !listGrip.IsVisible() {
+				t.Errorf("%s: %d px wide, hidden %v, enabled %v, pref %q, arrow %v", what, w, listHidden, devicePane.IsEnabled(), pref("hideDevices"), listGrip.IsVisible())
+			}
 		}
-		showListBtn.Click()
-		if devicePane.IsHidden() || !showListBtn.IsHidden() || pref("hideDevices") != "" {
-			t.Error("the device list did not come back")
+		drag := func(width int) {
+			listSplit.SetSizes([]int{width, 1300 - width})
+			listSplit.SplitterMoved(width, 1)
+		}
+		show()
+		drag(380)
+		check("dragged", 380)
+		listGrip.Click()
+		check("arrow", 0)
+		listGrip.Click()
+		check("arrow again", 380)
+		drag(0)
+		check("dragged to the edge", 0)
+		tabs.Window().Hide()
+		buildUI() // as the next start does
+		show()
+		check("next start", 0)
+		listGrip.Click()
+		check("back", 450)
+		tabs.Window().Resize(1000, 700)
+		check("a smaller window", 450)
+		tabs.Window().Hide()
+	})
+}
+
+// The line under the device list: how many are offline, one button to fold
+// or unfold the groups, and names that give way when it's narrow.
+func TestListFoot(t *testing.T) {
+	ui(t, func() {
+		setConnected(true)
+		setDevices([]meshcentral.Device{
+			{Id: "a", MeshID: "m", Group: "G", Name: "alpha", Pwr: 1}, {Id: "b", MeshID: "m", Group: "G", Name: "beta"},
+			{Id: "c", MeshID: "n", Group: "H", Name: "gamma"}, {Id: "d", MeshID: "n", Group: "H", Name: "delta", Pwr: 1},
+		})
+		for q, want := range map[string]string{"": "Show offline (2)", "beta": "Show offline (1)", "alpha": "Show offline"} {
+			searchEntry.SetText(q)
+			if offlineChk.Text() != want {
+				t.Errorf("searching %q: %q", q, offlineChk.Text())
+			}
+		}
+		searchEntry.SetText("")
+		foldBtn.Click()
+		if len(collapsed) != 2 || foldBtn.ToolTip() != "Expand all groups" {
+			t.Errorf("collapsed %v, then %q", collapsed, foldBtn.ToolTip())
+		}
+		treeItems["m"].SetExpanded(true)
+		if foldBtn.ToolTip() != "Collapse all groups" {
+			t.Errorf("a group open, still %q", foldBtn.ToolTip())
+		}
+		treeItems["m"].SetExpanded(false)
+		foldBtn.Click()
+		if len(collapsed) != 0 || foldBtn.ToolTip() != "Collapse all groups" {
+			t.Errorf("expanded, collapsed %v, then %q", collapsed, foldBtn.ToolTip())
+		}
+		for width, want := range map[int]string{450: "Add device", 180: ""} {
+			listFoot.Resize(width, listFoot.Height())
+			fitListFoot()
+			if addAgentBtn.Text() != want {
+				t.Errorf("%d px wide: %q", width, addAgentBtn.Text())
+			}
 		}
 	})
 }
@@ -1107,21 +1175,21 @@ func TestShowOfflineKept(t *testing.T) {
 
 func TestHideLog(t *testing.T) {
 	ui(t, func() {
-		if logView.IsHidden() || !logBtn.IsChecked() {
-			t.Error("the log started hidden")
+		if !logView.IsHidden() || logBtn.IsChecked() {
+			t.Error("the log started shown")
 		}
 		logBtn.Click()
-		if !logView.IsHidden() || logBtn.IsChecked() || pref("hideLog") == "" {
-			t.Error("the log did not hide")
+		if logView.IsHidden() || !logBtn.IsChecked() || pref("showLog") == "" {
+			t.Error("the log did not show")
 		}
 		loadPrefs(prefs.path) // as the next start does
 		buildUI()
-		if !logView.IsHidden() || logBtn.IsChecked() {
-			t.Error("the next start showed the hidden log")
+		if logView.IsHidden() || !logBtn.IsChecked() {
+			t.Error("the next start hid the log")
 		}
 		logBtn.Click()
-		if logView.IsHidden() || !logBtn.IsChecked() || pref("hideLog") != "" {
-			t.Error("the log did not come back")
+		if !logView.IsHidden() || logBtn.IsChecked() || pref("showLog") != "" {
+			t.Error("the log did not hide again")
 		}
 	})
 }

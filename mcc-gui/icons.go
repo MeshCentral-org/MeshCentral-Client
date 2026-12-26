@@ -108,6 +108,33 @@ func tintedPixmap(name string, size int, c *qt.QColor) *qt.QPixmap {
 	return pm
 }
 
+// osColors are the logos' own colors, the others follow the text.
+var osColors = map[string]string{
+	"windows": "#0a84d8", "ubuntu": "#e95420", "debian": "#d70a53", "fedora": "#51a2da", "opensuse": "#73ba25",
+	"redhat": "#ee0000", "raspberry-pi": "#c51a4a", "android": "#3ddc84",
+}
+
+var osPixmaps = map[string]*qt.QPixmap{}
+
+// osPixmap is an OS icon in its color for a list row. Some are too light for
+// a light list, those go towards the text color until they read.
+func osPixmap(name string, pal *qt.QPalette) *qt.QPixmap {
+	pm, ok := osPixmaps[name]
+	if !ok {
+		c, text, base := qt.NewQColor6(osColors[name]), pal.ColorWithCr(qt.QPalette__Text), pal.ColorWithCr(qt.QPalette__Base)
+		mix := func(a, b int) int { return a + (b-a)/10 }
+		for range 20 {
+			if contrast(c, base) >= 3 {
+				break
+			}
+			c = qt.NewQColor3(mix(c.Red(), text.Red()), mix(c.Green(), text.Green()), mix(c.Blue(), text.Blue()))
+		}
+		pm = tintedPixmap(name, rowIconSize, c)
+		osPixmaps[name] = pm
+	}
+	return pm
+}
+
 // resetIcons drops the tinted icons after a palette change.
 func resetIcons() {
 	for _, ic := range iconCache {
@@ -116,6 +143,7 @@ func resetIcons() {
 	clear(iconCache)
 	clear(rowPixmaps) // freed by their finalizers
 	clear(tinted)
+	clear(osPixmaps)
 }
 
 // rasterize draws an SVG centered in a size×size square, filled with tint.

@@ -140,6 +140,12 @@ func TestIconContrast(t *testing.T) {
 					t.Errorf("theme %q: selected row icon %s %.1f:1", theme, name, c)
 				}
 			}
+			// The colored ones, some of them too light for a light list as they are.
+			for name := range osColors {
+				if c := contrast(iconColor(osPixmap(name, pal)), pal.ColorWithCr(qt.QPalette__Base)); c < 2.9 { // rounded colors
+					t.Errorf("theme %q: OS icon %s %.1f:1", theme, name, c)
+				}
+			}
 		}
 	})
 }

@@ -82,9 +82,14 @@ var (
 	insecureChk   *qt.QCheckBox
 	searchEntry   *qt.QLineEdit
 	offlineChk    *qt.QCheckBox
-	devicePane    *qt.QWidget // search, tree and device buttons
-	hideListBtn   *qt.QPushButton
-	showListBtn   *qt.QPushButton // the tabs' corner, while the list is hidden
+	devicePane    *qt.QWidget     // search, tree and device buttons
+	listSplit     *qt.QSplitter   // the device list beside the tabs
+	listGrip      *qt.QToolButton // on listSplit's handle, folds the list away
+	listHidden    bool
+	listWidth     int // to come back at
+	listFoot      *qt.QWidget
+	foldBtn       *qt.QPushButton // expands or collapses every group
+	disconnectBtn *qt.QPushButton
 	logBtn        *qt.QPushButton // shows or hides the log
 	deviceTree    *qt.QTreeWidget
 	treeItems     = map[string]*qt.QTreeWidgetItem{} // group and device rows by ID
@@ -340,21 +345,14 @@ func buildUI() *qt.QWidget {
 	insecureChk = qt.NewQCheckBox3("Skip TLS verify")
 	connectBtn = qt.NewQPushButton3("Connect")
 	connectBtn.SetDefault(true)
-	themed(func() {
-		if connected {
-			connectBtn.SetIcon(icon("right-from-bracket"))
-		} else {
-			connectBtn.SetIcon(icon("right-to-bracket"))
-		}
-	})
+	themed(func() { connectBtn.SetIcon(icon("right-to-bracket")) })
 	connectBtn.OnClicked(func() {
-		if connected {
-			disconnect()
-		} else {
-			stopStartRetry()
-			connect(insecureChk.IsChecked())
-		}
+		stopStartRetry()
+		connect(insecureChk.IsChecked())
 	})
+	disconnectBtn = iconButton("", "right-from-bracket", "Disconnect")
+	disconnectBtn.SetFlat(true)
+	disconnectBtn.OnClicked(disconnect)
 	addProfileBtn := iconButton("", "plus", "Add profile")
 	addProfileBtn.OnClicked(func() { showProfileDialog(false, nil) })
 	editProfileBtn := iconButton("", "pen-to-square", "Edit profile")
@@ -392,8 +390,12 @@ func buildUI() *qt.QWidget {
 	aboutBtn.OnClicked(showAbout)
 	topBrand = newBrandSpot(26, 160)
 	topBrand.w.SetContentsMargins(0, 0, 6, 0)
+	deviceBar = qt.NewQToolBar3()
 	top := hbox(false, topBrand.w, profileBar, connectBtn.QWidget)
+	// The status takes the room only while there are no device actions.
+	top.AddWidget2(deviceBar.QWidget, 1000)
 	top.AddWidget2(statusLabel.QWidget, 1)
+	top.AddWidget(disconnectBtn.QWidget)
 	logBtn = iconButton("", "rectangle-list", "Show the log (Ctrl+Shift+L)")
 	logBtn.SetFlat(true)
 	logBtn.SetCheckable(true)
@@ -428,32 +430,35 @@ func buildUI() *qt.QWidget {
 		setPref("showOffline", map[bool]string{true: "1"}[on])
 		applyFilter()
 	})
-	expandBtn := iconButton("", "angles-down", "Expand all groups")
-	expandBtn.SetFlat(true)
-	expandBtn.OnClicked(func() { expandGroups(true) })
-	collapseBtn := iconButton("", "angles-up", "Collapse all groups")
-	collapseBtn.SetFlat(true)
-	collapseBtn.OnClicked(func() { expandGroups(false) })
+	foldBtn = qt.NewQPushButton2()
+	foldBtn.SetFlat(true)
+	foldBtn.OnClicked(func() { expandGroups(allFolded()) })
+	themed(updateFold)
 	reloadBtn = iconButton("", "rotate", "Reload the device list")
 	reloadBtn.SetFlat(true)
 	reloadBtn.OnClicked(refreshDevices)
 	addAgentBtn = iconButton("", "plus", "Add a device: get its mesh agent or install command")
 	addAgentBtn.SetFlat(true)
 	addAgentBtn.OnClicked(func() { showAddAgent(selectedGroupID()) })
-	filterRow := hbox(false, offlineChk.QWidget)
-	filterRow.AddStretch()
-	filterRow.AddWidget(addAgentBtn.QWidget)
-	filterRow.AddWidget(reloadBtn.QWidget)
-	filterRow.AddWidget(expandBtn.QWidget)
-	filterRow.AddWidget(collapseBtn.QWidget)
-	hideListBtn = iconButton("", "angles-left", "Hide the device list (Ctrl+Shift+B)")
-	hideListBtn.SetFlat(true)
-	filterRow.AddWidget(hideListBtn.QWidget)
+	addAgentBtn.SetAccessibleName("Add device")
+	foot := hbox(false, offlineChk.QWidget)
+	foot.AddStretch()
+	foot.AddWidget(addAgentBtn.QWidget)
+	foot.AddWidget(foldBtn.QWidget)
+	foot.AddWidget(reloadBtn.QWidget)
+	listFoot = qt.NewQWidget2()
+	listFoot.SetLayout(foot.QLayout)
+	listFoot.SetMinimumWidth(1) // "Add device" gives way, fitListFoot
+	listFoot.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) {
+		super(e)
+		fitListFoot()
+	})
 	buildTree()
 
-	// The selected device's actions, named while the pane is wide enough.
+	// The selected device's actions, named while the window is wide enough.
 	// What doesn't fit moves to the ⋮ menu, with what is never on the bar.
-	deviceBar = qt.NewQToolBar3()
+	deviceBar.SetSizePolicy2(qt.QSizePolicy__Ignored, qt.QSizePolicy__Preferred)
+	deviceBar.SetMinimumWidth(48)
 	deviceBar.SetMovable(false)
 	deviceBar.SetFloatable(false)
 	size := deviceBar.Style().PixelMetric(qt.QStyle__PM_ButtonIconSize, nil, nil)
@@ -500,7 +505,7 @@ func buildUI() *qt.QWidget {
 	}
 	action("details", "Details", "circle-info", "Show the device's details: system, hardware and network", withDevice(openDetails))
 	action("run", "Run command", "play", "Run a command on the device", showRunCommand)
-	action("route", "Add route", "plus", "Forward a local port to the device", showAddRoute)
+	action("route", "Add route", "network-wired", "Forward a local port to the device", showAddRoute)
 	var moreAct *qt.QAction
 	moreAct = action("", "More", "ellipsis-vertical", "More actions for the device", func() {
 		if m := moreMenu(); m != nil {
@@ -540,9 +545,8 @@ func buildUI() *qt.QWidget {
 	ll := qt.NewQVBoxLayout(left)
 	ll.SetContentsMargins(0, 0, 0, 0)
 	ll.AddWidget(searchEntry.QWidget)
-	ll.AddWidget(deviceBar.QWidget)
-	ll.AddLayout(filterRow.QLayout)
 	ll.AddWidget2(deviceTree.QWidget, 1)
+	ll.AddWidget(listFoot)
 
 	// The Routes tab, a column of route rows.
 	routeHint = qt.NewQLabel3("No routes. Select a device and add one.")
@@ -656,19 +660,50 @@ func buildUI() *qt.QWidget {
 	hsplit.AddWidget(tabs.QWidget)
 	hsplit.SetStretchFactor(1, 1)
 	hsplit.SetSizes([]int{450, 650})
-	hsplit.SetChildrenCollapsible(false)
+	hsplit.SetCollapsible(1, false)
+	hsplit.SetHandleWidth(8)
+	listSplit, listHidden, listWidth = hsplit, false, 450
 
-	// The device list folds away for room, back from the tabs' corner, or
-	// Ctrl+Shift+B either way. Not in a desktop's fullscreen, which puts it
-	// back as it was.
-	showListBtn = iconButton("", "angles-right", "Show the device list (Ctrl+Shift+B)")
-	showListBtn.SetFlat(true)
-	tabs.SetCornerWidget2(showListBtn.QWidget, qt.TopLeftCorner)
-	hideListBtn.OnClicked(func() { showDevices(false) })
-	showListBtn.OnClicked(func() { showDevices(true) })
+	// The device list folds away for room, with the arrow on its border, by
+	// dragging that to the edge or with Ctrl+Shift+B. Not in a desktop's
+	// fullscreen, which puts it back as it was.
+	listGrip = qt.NewQToolButton2()
+	listGrip.SetFixedSize2(hsplit.HandleWidth(), 56)
+	listGrip.SetFocusPolicy(qt.NoFocus)
+	arrow := qt.NewQCursor2(qt.ArrowCursor) // the handle's is for dragging
+	listGrip.SetCursor(arrow)
+	arrow.Delete()
+	// Drawn here, styles shrink an icon to the button's width.
+	listGrip.OnPaintEvent(func(func(*qt.QPaintEvent), *qt.QPaintEvent) {
+		p := qt.NewQPainter2(listGrip.QPaintDevice)
+		defer p.Delete()
+		pal, bg, name := listGrip.Palette(), qt.QPalette__Window, "angle-left"
+		if listGrip.UnderMouse() {
+			bg = qt.QPalette__Mid
+		}
+		if listHidden {
+			name = "angle-right"
+		}
+		const size = 16
+		p.FillRect6(listGrip.Rect(), pal.ColorWithCr(bg))
+		p.DrawPixmap11((listGrip.Width()-size)/2, (listGrip.Height()-size)/2, size, size, tintedPixmap(name, size, pal.ColorWithCr(qt.QPalette__WindowText)))
+	})
+	hl := qt.NewQVBoxLayout(hsplit.Handle(1).QWidget)
+	hl.SetContentsMargins(0, 0, 0, 0)
+	hl.AddWidget3(listGrip.QWidget, 0, qt.AlignCenter)
+	listGrip.OnClicked(func() { showDevices(listHidden) })
+	hsplit.OnSplitterMoved(func(int, int) {
+		w := hsplit.Sizes()[0]
+		if w > 0 {
+			listWidth = w
+		}
+		if listHidden != (w == 0) {
+			listState(w > 0)
+		}
+	})
 	qt.NewQShortcut2(qt.NewQKeySequence2("Ctrl+Shift+B"), root.QObject).OnActivated(func() {
 		if fullscreenDesktop == nil {
-			showDevices(left.IsHidden())
+			showDevices(listHidden)
 		}
 	})
 	vsplit := qt.NewQSplitter3(qt.Vertical)
@@ -685,7 +720,7 @@ func buildUI() *qt.QWidget {
 		}
 	})
 	showDevices(pref("hideDevices") == "")
-	showLog(pref("hideLog") == "")
+	showLog(pref("showLog") != "")
 	paletteShortcuts(root)
 
 	rl := qt.NewQVBoxLayout(root)
@@ -693,7 +728,7 @@ func buildUI() *qt.QWidget {
 	topPane.SetLayout(top.QLayout)
 	rl.AddWidget(topPane)
 	rl.AddWidget2(vsplit.QWidget, 1)
-	desktopChrome = []*qt.QWidget{topPane, left, logView.QWidget, tabs.TabBar().QWidget, showListBtn.QWidget}
+	desktopChrome = []*qt.QWidget{topPane, left, logView.QWidget, tabs.TabBar().QWidget}
 	fullscreenDesktop = nil
 	setConnected(false)
 	recent = nil
@@ -714,7 +749,9 @@ func buildTree() {
 	// The stock paint draws the background and selection, rows have no text
 	// of their own.
 	delegate := selectionDelegate(deviceTree.QAbstractItemView, func(p *qt.QPainter, opt *qt.QStyleOptionViewItem, idx *qt.QModelIndex, selected bool) {
-		paintRow(p, opt.Rect(), opt.Palette(), selected, treeRowData(itemID(idx)))
+		rd := treeRowData(itemID(idx))
+		rd.selected = opt.State()&qt.QStyle__State_Selected != 0
+		paintRow(p, opt.Rect(), opt.Palette(), selected, rd)
 	})
 	// Hovering a device in use lists its sessions.
 	delegate.OnHelpEvent(func(super func(*qt.QHelpEvent, *qt.QAbstractItemView, *qt.QStyleOptionViewItem, *qt.QModelIndex) bool, e *qt.QHelpEvent, view *qt.QAbstractItemView, opt *qt.QStyleOptionViewItem, idx *qt.QModelIndex) bool {
@@ -756,11 +793,13 @@ func buildTree() {
 	deviceTree.OnItemExpanded(func(item *qt.QTreeWidgetItem) {
 		if !treeBuilding {
 			delete(collapsed, item.Data(0, int(qt.UserRole)).ToString())
+			updateFold()
 		}
 	})
 	deviceTree.OnItemCollapsed(func(item *qt.QTreeWidgetItem) {
 		if !treeBuilding {
 			collapsed[item.Data(0, int(qt.UserRole)).ToString()] = true
+			updateFold()
 		}
 	})
 	deviceTree.OnKeyPressEvent(func(super func(*qt.QKeyEvent), e *qt.QKeyEvent) {
@@ -821,7 +860,7 @@ func deviceMenu(m *qt.QMenu, d meshcentral.Device, onBar func(key string) bool) 
 		}
 		openMenu(m, d)
 		add("details", "circle-info", "Details", true, func() { openDetails(d) })
-		add("route", "plus", "Add route…", true, showAddRoute)
+		add("route", "network-wired", "Add route…", true, showAddRoute)
 		add("", "note-sticky", "Notes…", true, notes)
 		m.AddSeparator()
 		add("", "copy", "Copy node ID", true, copyNodeID)
@@ -841,7 +880,7 @@ func deviceMenu(m *qt.QMenu, d meshcentral.Device, onBar func(key string) bool) 
 	}
 	openMenu(m, d)
 	add("details", "circle-info", "Details", true, func() { openDetails(d) })
-	add("route", "plus", "Add route…", true, showAddRoute)
+	add("route", "network-wired", "Add route…", true, showAddRoute)
 	add("run", "play", "Run command…", true, showRunCommand)
 	add("", "note-sticky", "Notes…", true, notes)
 	addPowerMenu(m, d)
@@ -964,11 +1003,12 @@ func connect(insecure bool) {
 			session.profile, session.insecure, session.loading = name, insecure, true
 			setPref("lastProfile", name)
 			as := "as " + p.Username
+			connectedStatus = p.Username + " @ " + p.Server
 			if p.SSO {
-				as = "with single sign-on"
+				as, connectedStatus = "with single sign-on", p.Server
 			}
-			connectedStatus = fmt.Sprintf("Connected to %s %s (profile %s)", p.Server, as, name)
-			statusLabel.SetText(connectedStatus)
+			showStatus(connectedStatus)
+			setPlainToolTip(statusLabel.QWidget, fmt.Sprintf("Connected to %s %s (profile %s)", p.Server, as, name))
 			logf("Connected to %s %s (profile %s), loading devices", p.Server, as, name)
 			restoreRoutes()
 			loadRecent()
@@ -1040,20 +1080,28 @@ func disconnect() {
 	connectedStatus = ""
 	recent = nil
 	rebuildRecent()
-	statusLabel.SetText("Disconnected")
+	showStatus("Disconnected")
+	statusLabel.SetToolTip("")
 	logf("Disconnected")
+}
+
+// showStatus sets the top bar's status. While connected it's as wide as its
+// text, up to a limit, the device's actions have the rest.
+func showStatus(text string) {
+	statusLabel.SetText(text)
+	w := 0
+	if connected {
+		w = min(statusLabel.FontMetrics().HorizontalAdvance(text)+2, 260)
+	}
+	statusLabel.SetMinimumWidth(w)
 }
 
 func setConnected(c bool) {
 	connected = c
-	if c {
-		connectBtn.SetText("Disconnect")
-		connectBtn.SetIcon(icon("right-from-bracket"))
-	} else {
-		connectBtn.SetText("Connect")
-		connectBtn.SetIcon(icon("right-to-bracket"))
-	}
 	profileBar.SetVisible(!c)
+	connectBtn.SetVisible(!c)
+	disconnectBtn.SetVisible(c)
+	deviceBar.SetVisible(c)
 	startBrand.w.SetVisible(!c)
 	if !c {
 		branding = meshcentral.Branding{}
@@ -1071,10 +1119,10 @@ func controlState(up bool) {
 		return // user already disconnected
 	}
 	if !up {
-		statusLabel.SetText("Connection lost, reconnecting...")
+		showStatus("Connection lost, reconnecting...")
 		return
 	}
-	statusLabel.SetText(connectedStatus)
+	showStatus(connectedStatus)
 	scheduleReload()
 }
 
@@ -1174,7 +1222,7 @@ func applyProfilePrefs() {
 	offlineChk.SetChecked(pref("showOffline") != "")
 	if fullscreenDesktop == nil {
 		showDevices(pref("hideDevices") == "")
-		showLog(pref("hideLog") == "")
+		showLog(pref("showLog") != "")
 	}
 	checkUpdates(false)
 	if settingsTab != nil {
@@ -1182,18 +1230,46 @@ func applyProfilePrefs() {
 	}
 }
 
-// showDevices shows or hides the device list, back from the tabs' corner.
+// showDevices shows the device list as wide as it was, or folds it away. Its
+// border stays, with the arrow to bring it back.
 func showDevices(show bool) {
-	devicePane.SetVisible(show)
-	showListBtn.SetVisible(!show)
+	rest := 650 // in proportion, before the window has a size
+	if listSplit.IsVisible() {
+		if w := listSplit.Sizes()[0]; w > 0 {
+			listWidth = w
+		}
+		rest = listSplit.Width() - listSplit.HandleWidth() - listWidth
+	}
+	if show {
+		listSplit.SetSizes([]int{listWidth, max(rest, 1)})
+	} else {
+		listSplit.SetSizes([]int{0, 1})
+	}
+	listState(show)
+}
+
+// listState follows the device list being shown or folded away.
+func listState(show bool) {
+	listHidden = !show
+	devicePane.SetEnabled(show) // folded away, Tab still reaches what's enabled
+	listGrip.SetToolTip(map[bool]string{true: "Hide the device list (Ctrl+Shift+B)", false: "Show the device list (Ctrl+Shift+B)"}[show])
+	listGrip.Update()
 	setPref("hideDevices", map[bool]string{false: "1"}[show])
+}
+
+// fitListFoot names the Add device button while there's room.
+func fitListFoot() {
+	addAgentBtn.SetText("Add device")
+	if listFoot.Layout().MinimumSize().Width() > listFoot.Width() {
+		addAgentBtn.SetText("")
+	}
 }
 
 // showLog shows or hides the log, its top bar button pressed while shown.
 func showLog(show bool) {
 	logView.SetVisible(show)
 	logBtn.SetChecked(show)
-	setPref("hideLog", map[bool]string{false: "1"}[show])
+	setPref("showLog", map[bool]string{true: "1"}[show])
 }
 
 // routeRow is a route in the Routes tab.
@@ -1516,6 +1592,7 @@ func filterDevices() (reshaped bool) {
 	shown = slices.Grow(shown[:0], len(devices))[:len(devices)]
 	clear(shown)
 
+	offline := 0
 	q := meshcentral.ParseSearch(searchEntry.Text())
 	for i, d := range devices {
 		g := groups[d.MeshID]
@@ -1528,14 +1605,27 @@ func filterDevices() (reshaped bool) {
 		if d.Pwr != 0 {
 			g.online++
 		}
-		if d.Pwr == 0 && !offlineChk.IsChecked() {
-			continue
-		}
 		if !q.Match(&devices[i]) {
 			continue
 		}
+		if d.Pwr == 0 {
+			offline++
+			if !offlineChk.IsChecked() {
+				continue
+			}
+		}
 		g.children[treeBuf] = append(g.children[treeBuf], d.Id)
 		shown[i] = true
+	}
+
+	// How many of those searched for, one not found may be offline.
+	label := "Show offline"
+	if offline > 0 {
+		label = fmt.Sprintf("Show offline (%d)", offline)
+	}
+	if offlineChk.Text() != label {
+		offlineChk.SetText(label)
+		fitListFoot()
 	}
 
 	order := orders[treeBuf][:0]
@@ -1654,6 +1744,22 @@ func rebuildTree() {
 	deviceTree.SetUpdatesEnabled(true)
 	sb.SetValue(pos)
 	deviceTree.Viewport().Update()
+	updateFold()
+}
+
+// allFolded reports whether every group shown is collapsed.
+func allFolded() bool {
+	return len(groupOrder) > 0 && !slices.ContainsFunc(groupOrder, func(id string) bool { return !collapsed[id] })
+}
+
+// updateFold has the button do what there's left to do.
+func updateFold() {
+	name, tip := "angles-up", "Collapse all groups"
+	if allFolded() {
+		name, tip = "angles-down", "Expand all groups"
+	}
+	foldBtn.SetIcon(icon(name))
+	foldBtn.SetToolTip(tip)
 }
 
 // expandGroups opens or closes every group. Closing covers the groups the

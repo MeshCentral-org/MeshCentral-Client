@@ -37,7 +37,7 @@ One login covers every device. The desktop app and the CLI share profiles, crede
 
 ## Desktop app
 
-`mcc-gui` is a Qt 6 application. Log in, pick a device and open what the job needs; every shell, file browser, desktop and details view is a tab, and tabs reorder by dragging.
+`mcc-gui` is a Qt 6 application. Log in, pick a device and open what the job needs; every shell, file browser, desktop and details view is a tab, and tabs reorder by dragging. The arrow on the device list's border, or Ctrl+Shift+B, folds the list away.
 
 **Shell.** Double-click a device (or press Enter) for an interactive shell, with PowerShell as an option on Windows devices. Settings can change the double-click action to files, desktop, details or `ssh`.
 
@@ -84,7 +84,7 @@ One login covers every device. The desktop app and the CLI share profiles, crede
   <img alt="MeshCentral Client quick actions listing a device's shell, files, desktop, details, route presets and power actions" src="docs/screenshots/light-palette-actions.png" width="640">
 </picture>
 
-**Session visibility.** Tabs and routes are marked when the server records the session. When a device asks its local user for consent, the tab shows the agent's message until access is granted. **User consent**, in the device's menu, toolbar and quick actions, asks the user even where the server doesn't require it: for the desktop, a shell or files, and for the desktop with or without a privacy bar on the device's screen, from which the user can end the session. As in the web UI, this only adds to the server's consent policy. The log keeps a line for each session start, consent, recording, end, and every control connection drop and reconnect.
+**Session visibility.** Tabs and routes are marked when the server records the session. When a device asks its local user for consent, the tab shows the agent's message until access is granted. **User consent**, in the device's menu, toolbar and quick actions, asks the user even where the server doesn't require it: for the desktop, a shell or files, and for the desktop with or without a privacy bar on the device's screen, from which the user can end the session. As in the web UI, this only adds to the server's consent policy. The log, hidden until opened from the top bar or with Ctrl+Shift+L, keeps a line for each session start, consent, recording, end, and every control connection drop and reconnect.
 
 While connected, the window shows the **server's branding**: the logo, title and icon its administrator set for the web UI (`titlePicture`, `title` and `pwaLogo` in `config.json`; the title and icon need MeshCentral 1.1.31 or later). A server without any shows as MeshCentral, with the app's icon. Settings can turn it off.
 

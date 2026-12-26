@@ -14,11 +14,12 @@ type rowData struct {
 	iconOff          bool // the icon greyed out, for offline devices
 	muted            bool // the title muted too
 	inline           bool
+	selected         bool   // even where the style's selection keeps the text color
 	badge            string // after the title in the accent color, with the sessions icon: who's connected
 }
 
 // Padding around and between the lines, and the icon size.
-const rowPad, rowLineGap, rowIconSize = 3, 1, 18
+const rowPad, rowLineGap, rowIconSize = 5, 2, 22
 
 // rowFonts are the title and subtitle fonts, from the application font.
 var rowFonts struct {
@@ -67,7 +68,11 @@ func paintRow(p *qt.QPainter, r *qt.QRect, pal *qt.QPalette, selected bool, d ro
 		case selected:
 			mode = qt.QIcon__Selected
 		}
-		p.DrawPixmap11(int(x0), int(y+(h-rowIconSize)/2), rowIconSize, rowIconSize, rowPixmap(d.icon, mode))
+		pm := rowPixmap(d.icon, mode)
+		if osColors[d.icon] != "" && mode == qt.QIcon__Normal && !d.selected {
+			pm = osPixmap(d.icon, pal)
+		}
+		p.DrawPixmap11(int(x0), int(y+(h-rowIconSize)/2), rowIconSize, rowIconSize, pm)
 		x0 += rowIconSize + 3*rowPad
 	}
 	width := x + w - x0 - rowPad

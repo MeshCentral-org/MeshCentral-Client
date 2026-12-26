@@ -97,7 +97,9 @@ func openPalette() {
 	p.list.SetUniformItemSizes(false)
 	delegate := selectionDelegate(p.list.QAbstractItemView, func(pt *qt.QPainter, opt *qt.QStyleOptionViewItem, idx *qt.QModelIndex, selected bool) {
 		if r := idx.Row(); r < len(p.rows) {
-			paintRow(pt, opt.Rect(), opt.Palette(), selected, p.rows[r].rowData)
+			rd := p.rows[r].rowData
+			rd.selected = opt.State()&qt.QStyle__State_Selected != 0
+			paintRow(pt, opt.Rect(), opt.Palette(), selected, rd)
 		}
 	})
 	full, inline := qt.NewQSize2(0, rowHeight(false)), qt.NewQSize2(0, rowHeight(true))
@@ -281,7 +283,7 @@ func paletteActions(d meshcentral.Device) []paletteRow {
 				act("Forget SSH login…", "trash-can", func() { forgetSSHLogin(d) }))
 		}
 		addLinks()
-		return append(rows, act("Add route…", "plus", func() { showAddRouteFor(d) }),
+		return append(rows, act("Add route…", "network-wired", func() { showAddRouteFor(d) }),
 			act("Details", "circle-info", func() { openDetails(d) }),
 			act("Notes…", "note-sticky", func() { showNotes(d.Id, name, false) }))
 	}
@@ -306,7 +308,7 @@ func paletteActions(d meshcentral.Device) []paletteRow {
 	}
 	rows = append(rows, act("Details", "circle-info", func() { openDetails(d) }))
 	addLinks()
-	rows = append(rows, act("Add route…", "plus", func() { showAddRouteFor(d) }),
+	rows = append(rows, act("Add route…", "network-wired", func() { showAddRouteFor(d) }),
 		act("Run command…", "play", func() { showRunCommandFor(d, "", false) }),
 		act("Notes…", "note-sticky", func() { showNotes(d.Id, name, false) }),
 		act("Wake up", "sun", func() { wake(d.Id, name) }))
