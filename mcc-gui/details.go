@@ -136,6 +136,17 @@ func detailsSessions(id string, sessions []meshcentral.Session) {
 	}
 }
 
+// syncDetailsSessions brings the open details tabs to the sessions of a
+// reloaded device list.
+func syncDetailsSessions() {
+	for _, dv := range detailsTabs {
+		if i, ok := deviceIdx[dv.d.Id]; ok && dv.info != nil && !slices.Equal(dv.info.Sessions, devices[i].Sessions) {
+			dv.info.Sessions = devices[i].Sessions
+			dv.render()
+		}
+	}
+}
+
 // sectionIcons go before the section titles. The operating system gets
 // the device's, as in the device list.
 var sectionIcons = map[string]string{

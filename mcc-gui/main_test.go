@@ -192,6 +192,37 @@ func TestSessionEvents(t *testing.T) {
 	})
 }
 
+// Events sent while the control connection was down are lost, such as own
+// sessions ending while the computer slept: the list is reloaded.
+func TestReconnectReloads(t *testing.T) {
+	ui(t, func() {
+		setConnected(true)
+		defer disconnect()
+		controlState(false)
+		if reloadTimer != nil {
+			t.Error("reload scheduled without a connection")
+		}
+		controlState(true)
+		if reloadTimer == nil {
+			t.Error("no reload after the reconnect")
+		}
+
+		own := []meshcentral.Session{{Kind: "Terminal", User: "user//me", Count: 1}}
+		d := meshcentral.Device{Id: "a", MeshID: "m", Group: "G", Name: "a", Conn: 1, Pwr: 1}
+		dv := &detailsTab{d: d}
+		dv.build()
+		dv.info = &meshcentral.DeviceInfo{Node: map[string]interface{}{"_id": "a", "name": "a"}, Sessions: own}
+		detailsTabs = append(detailsTabs, dv)
+		defer func() { detailsTabs = nil }()
+		dv.render()
+		setDevices([]meshcentral.Device{d})
+		syncDetailsSessions()
+		if text := dv.view.ToPlainText(); dv.info.Sessions != nil || strings.Contains(text, "Terminal") {
+			t.Errorf("details keep the ended session: %q", text)
+		}
+	})
+}
+
 func TestNodeEventsNeedConnection(t *testing.T) {
 	ui(t, func() {
 		setDevices([]meshcentral.Device{{Id: "a", MeshID: "m", Group: "G", Name: "a", Pwr: 1}})

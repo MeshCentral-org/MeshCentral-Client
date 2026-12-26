@@ -158,16 +158,7 @@ func main() {
 	}
 	meshcentral.OnStatus = func(msg string) { logf("%s", msg) }
 	meshcentral.OnControlState = func(up bool) {
-		mainthread.Start(func() {
-			if !connected {
-				return // user already disconnected
-			}
-			if up {
-				statusLabel.SetText(connectedStatus)
-			} else {
-				statusLabel.SetText("Connection lost, reconnecting...")
-			}
-		})
+		mainthread.Start(func() { controlState(up) })
 	}
 
 	win = qt.NewQMainWindow2()
@@ -1057,6 +1048,20 @@ func setConnected(c bool) {
 	addAgentBtn.SetEnabled(c)
 }
 
+// controlState shows the control connection dropping and coming back. The
+// events sent in between are lost, so the list is reloaded.
+func controlState(up bool) {
+	if !connected {
+		return // user already disconnected
+	}
+	if !up {
+		statusLabel.SetText("Connection lost, reconnecting...")
+		return
+	}
+	statusLabel.SetText(connectedStatus)
+	scheduleReload()
+}
+
 // refreshDevices reloads the list in the background. One load runs at a
 // time, a request made during one reloads again once it's done.
 func refreshDevices() {
@@ -1081,6 +1086,7 @@ func refreshDevices() {
 				showError(err)
 			} else {
 				setDevices(devs)
+				syncDetailsSessions()
 			}
 			if reloadAgain {
 				reloadAgain = false
