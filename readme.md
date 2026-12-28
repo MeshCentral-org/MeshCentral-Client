@@ -13,7 +13,7 @@ A native desktop and command-line client for [MeshCentral](https://github.com/Yl
 
 MeshCentral is a good fit for self-hosted remote access: one server, an agent on each device, and no inbound ports on the device side. The web UI handles one device at a time well. Engineering work needs more than that: SSH in a real terminal, a local port forwarded to a device's web interface, VS Code Remote-SSH, scripted file transfers, and several devices open side by side.
 
-MeshCentral Router covers port forwarding, but the web UI only offers it to Windows and macOS browsers. At [Nokto](https://nokto.eu), our engineers use MeshCentral to maintain Linux edge devices in the field. This client grew out of that work: native on all three desktop platforms, and built around the tools engineers already use.
+MeshCentral Router covers port forwarding, but the web UI only offers it to Windows and macOS browsers. This client grew out of maintaining Linux edge devices in the field: native on all three desktop platforms, and built around the tools engineers already use.
 
 One login covers every device. The desktop app and the CLI share profiles, credentials and the same protocol code.
 
@@ -239,6 +239,6 @@ make release      # CLI binaries and Linux, Windows, macOS packages, built in Po
 
 ## License
 
-MIT; see [LICENSE](LICENSE). Started as a fork of [SoarinFerret/mcc](https://github.com/SoarinFerret/mcc). Maintained by [Alex Paval](https://github.com/lexpaval) and used at [Nokto](https://nokto.eu).
+MIT; see [LICENSE](LICENSE). Started as a fork of [SoarinFerret/mcc](https://github.com/SoarinFerret/mcc). Maintained by [Alex Paval](https://github.com/lexpaval).
 
 Icons from [Font Awesome Free](https://fontawesome.com) by Fonticons, Inc., licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [app icon](docs/icon) is a redrawing of MeshCentral's own, two servers with a globe on a cloud. Its servers and globe are Font Awesome's too, combined and recolored; the name in its logo is set in [Montserrat](https://github.com/JulietaUla/Montserrat) (OFL 1.1).
