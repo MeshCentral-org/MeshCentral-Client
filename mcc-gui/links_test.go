@@ -182,7 +182,8 @@ func TestDeviceLinks(t *testing.T) {
 		insecureChk.SetChecked(true)
 		saveCustomPresets(nil)
 		setProfilePref("pw", "routePresets", `[{"Name":"WinBox","Port":1,"Open":"program","Program":"winbox","Args":"%L:%P"}]`)
-		link(host, "&nodeid=node//a&protocol=1&remoteport=2222&name=Lab&appid=4&autoexit=1")
+		// The profile has 127.0.0.1, the link the same server as localhost.
+		link(strings.Replace(host, "127.0.0.1", "localhost", 1), "&nodeid=node//a&protocol=1&remoteport=2222&name=Lab&appid=4&autoexit=1")
 	})
 	defer mainthread.Wait(disconnect)
 	deadline := time.Now().Add(10 * time.Second)
@@ -222,6 +223,11 @@ func TestDeviceLinks(t *testing.T) {
 		}
 		if p, _ := config.GetProfile("pw"); !onServer(p, "mesh.example.com") {
 			t.Error("the server's name isn't remembered for the next connect")
+		}
+		link(strings.Replace(host, "127.0.0.1", "localhost", 1), "&nodeid=node//a&protocol=1&remoteport=2222&appid=4")
+		if w := dialog("Router link"); w != nil {
+			t.Error("a localhost link counts as another server's")
+			w.Close()
 		}
 		// Asked for in the app, the route stays for the next connect.
 		startChoice(devices[deviceIdx["node//a"]], sshPreset.on(devices[deviceIdx["node//a"]]))
@@ -338,6 +344,14 @@ func TestLinkProfiles(t *testing.T) {
 		viper.Set("profiles", []map[string]any{{"name": "A", "server": "a.example.com"}})
 		if got := names("node//x"); got != "A " {
 			t.Errorf("a server's other name: %q", got)
+		}
+		viper.Set("profiles", []map[string]any{{"name": "L", "server": "localhost"}, {"name": "port", "server": "localhost:8443"}})
+		s := ""
+		for _, p := range linkProfiles(meshcentral.RouterLink{Server: "127.0.0.1", NodeID: "node//x"}) {
+			s += p.Name + " "
+		}
+		if s != "L " {
+			t.Errorf("a localhost server's device link: %q", s)
 		}
 	})
 }
