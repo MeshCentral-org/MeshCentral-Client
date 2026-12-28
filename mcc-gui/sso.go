@@ -140,7 +140,7 @@ func handleRouterLink(link string) {
 // A link without a device is a single sign-on, for SSO profiles only.
 func linkProfiles(l meshcentral.RouterLink) []config.Profile {
 	var named, known []config.Profile
-	for _, p := range config.GetProfiles() {
+	for _, p := range config.ListProfiles() {
 		switch {
 		case !p.SSO && l.NodeID == "":
 		case meshcentral.SameServer(p.Server, l.Server):
@@ -160,6 +160,7 @@ func linkProfiles(l meshcentral.RouterLink) []config.Profile {
 func linkLogin(link string, l meshcentral.RouterLink) {
 	login := func(p config.Profile) {
 		stopStartRetry()
+		insecure := insecureChk.IsChecked() && profileSel.CurrentText() == p.Name
 		refreshProfiles()
 		profileSel.SetCurrentIndex(profileSel.FindText(p.Name))
 		if l.NodeID != "" {
@@ -168,7 +169,7 @@ func linkLogin(link string, l meshcentral.RouterLink) {
 		if p.SSO && meshcentral.SameServer(p.Server, l.Server) {
 			pendingLink = link
 		}
-		connect(insecureChk.IsChecked())
+		connect(insecure)
 	}
 	if found := linkProfiles(l); len(found) > 0 {
 		i := slices.IndexFunc(found, func(p config.Profile) bool { return p.Name == profileSel.CurrentText() })

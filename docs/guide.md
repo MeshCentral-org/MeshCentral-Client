@@ -184,6 +184,8 @@ SSH, RDP, VNC and HTTP(S) use the alternate port set on the device in the web UI
 
 Profiles store the server URL and username in `~/.config/mcc/meshcentral-client.json`. Passwords, 2FA cookies, SSO tokens and login keys go to the OS keyring: Secret Service on Linux, Keychain on macOS, Credential Manager on Windows. The desktop app and CLI share both.
 
+A saved password only goes to the server and user it was saved for: changing either in a profile asks for the password again. **Skip TLS verify** applies to the picked profile and is off again for the next.
+
 ### Two-factor authentication
 
 `mcc` prompts for the token, or takes it with `--token`. Type `email` or `sms` at the prompt to have the server send one. After a successful login, the server's "remember this device" cookie is kept in the keyring, so later logins and reconnects skip the token until it expires (30 days by default).

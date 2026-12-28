@@ -80,6 +80,7 @@ var (
 	profileBar    *qt.QWidget // hidden while connected, the status shows the server
 	connectBtn    *qt.QPushButton
 	insecureChk   *qt.QCheckBox
+	insecureFor   string // the profile and server insecureChk was last shown for
 	searchEntry   *qt.QLineEdit
 	offlineChk    *qt.QCheckBox
 	devicePane    *qt.QWidget     // search, tree and device buttons
@@ -216,6 +217,11 @@ func main() {
 	} else if err := config.LoadConfig(); err != nil {
 		showError(fmt.Errorf("unable to read %s: %w", config.DefaultConfigPath, err))
 	} else {
+		if benchShells < 0 { // its password isn't for the keyring
+			if err := config.MigratePasswords(); err != nil {
+				logf("Unable to move the config file's passwords to the keyring: %v", err)
+			}
+		}
 		refreshProfiles()
 		benchStart()
 		if link == "" { // a link logs in its own profile
@@ -357,10 +363,11 @@ func buildUI() *qt.QWidget {
 	addProfileBtn.OnClicked(func() { showProfileDialog(false, nil) })
 	editProfileBtn := iconButton("", "pen-to-square", "Edit profile")
 	editProfileBtn.OnClicked(func() {
-		for _, p := range config.GetProfiles() {
-			if p.Name == profileSel.CurrentText() {
-				showProfileDialog(false, &p)
-			}
+		p, ok := config.GetProfile(profileSel.CurrentText())
+		if p.SecretsErr != nil {
+			showError(p.SecretsErr) // saving would drop what couldn't be read
+		} else if ok {
+			showProfileDialog(false, &p)
 		}
 	})
 	rmProfileBtn := iconButton("", "trash-can", "Remove profile")
@@ -370,7 +377,9 @@ func buildUI() *qt.QWidget {
 			return
 		}
 		confirm("Remove profile", "Remove profile "+name+" and its stored password?", func() {
-			config.RemoveProfile(name)
+			if err := config.RemoveProfile(name); err != nil {
+				showError(err)
+			}
 			removeProfilePrefs(name)
 			refreshProfiles()
 		})
@@ -1182,7 +1191,7 @@ func scheduleReload() {
 
 func refreshProfiles() {
 	var names []string
-	profiles := config.GetProfiles()
+	profiles := config.ListProfiles()
 	for _, p := range profiles {
 		names = append(names, p.Name)
 	}
@@ -1218,6 +1227,18 @@ func refreshProfiles() {
 // was.
 func applyProfilePrefs() {
 	profileSel.SetToolTip(profileSel.CurrentDataWithRole(int(qt.ToolTipRole)).ToString())
+	// Meant for one server, another's password would go out unverified.
+	picked := profileSel.CurrentText()
+	for _, p := range config.ListProfiles() {
+		if p.Name == picked {
+			picked += "\n" + p.Server
+			break
+		}
+	}
+	if picked != insecureFor {
+		insecureChk.SetChecked(false)
+		insecureFor = picked
+	}
 	applyTheme()
 	offlineChk.SetChecked(pref("showOffline") != "")
 	if fullscreenDesktop == nil {
@@ -2436,14 +2457,61 @@ func showProfileDialog(firstRun bool, edit *config.Profile) {
 	sso := qt.NewQCheckBox3("Log in with single sign-on (OIDC) in the browser")
 	f.add("", sso.QWidget)
 	username := f.entry("Username", "", "", nil)
-	password := f.entry("Password", "", "", nil)
+	// Saved secrets only stay with the server and user they're for, see
+	// config.UpdateProfile, and aren't shown.
+	otherServer := func() bool { return edit != nil && server.Text() != edit.Server }
+	password := f.entry("Password", "", "", func(s string) error {
+		if s == "" && edit != nil && edit.Password != "" && !sso.IsChecked() && (otherServer() || username.Text() != edit.Username) {
+			return errors.New("enter it again")
+		}
+		return nil
+	})
 	password.SetEchoMode(qt.QLineEdit__Password)
+	const keyHint = "only if the web UI's address needs ?key="
+	loginKey := f.lineEdit("Login key", "", keyHint, nil)
+	loginKey.SetEchoMode(qt.QLineEdit__Password)
+	keepKey := edit != nil && edit.LoginKey != ""
+	rmKey := qt.NewQPushButton3("Remove")
+	rmKey.SetToolTip("Remove the saved login key")
+	rmKey.SetAutoDefault(false)
+	keyRow := qt.NewQWidget2()
+	keyRow.SetLayout(hbox(false, loginKey.QWidget, rmKey.QWidget).QLayout)
+	f.add("Login key", keyRow)
+	hints := func() {
+		if edit == nil {
+			rmKey.Hide()
+			return
+		}
+		rmKey.SetVisible(keepKey && !otherServer())
+		switch {
+		case edit.Password == "":
+			password.SetPlaceholderText("none saved")
+		case otherServer() || username.Text() != edit.Username:
+			password.SetPlaceholderText("enter it again for another server or user")
+		default:
+			password.SetPlaceholderText("unchanged")
+		}
+		switch {
+		case !keepKey:
+			loginKey.SetPlaceholderText(keyHint)
+		case otherServer():
+			loginKey.SetPlaceholderText("enter it again if the new server needs it")
+		default:
+			loginKey.SetPlaceholderText("unchanged")
+		}
+	}
+	rmKey.OnClicked(func() {
+		keepKey = false
+		loginKey.Clear()
+		hints()
+	})
+	server.OnTextChanged(func(string) { hints() })
+	username.OnTextChanged(func(string) { hints() })
 	sso.OnToggled(func(on bool) {
 		f.fl.SetRowVisible2(username.QWidget, !on)
 		f.fl.SetRowVisible2(password.QWidget, !on)
+		f.validate()
 	})
-	loginKey := f.entry("Login key", "", "only if the web UI's address needs ?key=", nil)
-	loginKey.SetEchoMode(qt.QLineEdit__Password)
 	makeDefault := qt.NewQCheckBox3("Use as default profile")
 	if !firstRun {
 		f.add("", makeDefault.QWidget)
@@ -2453,11 +2521,10 @@ func showProfileDialog(firstRun bool, edit *config.Profile) {
 		description.SetText(edit.Description)
 		server.SetText(edit.Server)
 		username.SetText(edit.Username)
-		password.SetPlaceholderText("unchanged")
-		loginKey.SetText(edit.LoginKey)
 		sso.SetChecked(edit.SSO)
 		makeDefault.SetChecked(config.GetDefaultProfileName() == edit.Name)
 	}
+	hints()
 	f.show(460, func() {
 		var err error
 		if sso.IsChecked() { // logs in with a login token
@@ -2466,6 +2533,9 @@ func showProfileDialog(firstRun bool, edit *config.Profile) {
 		}
 		p := config.Profile{Name: name.Text(), Server: server.Text(), Username: username.Text(), SSO: sso.IsChecked(),
 			LoginKey: strings.TrimSpace(loginKey.Text()), Description: strings.TrimSpace(description.Text())}
+		if p.LoginKey == "" && keepKey && !otherServer() {
+			p.LoginKey = edit.LoginKey
+		}
 		if firstRun {
 			if err = config.CreateConfig(p, password.Text()); err == nil {
 				err = config.LoadConfig()
@@ -2479,6 +2549,9 @@ func showProfileDialog(firstRun bool, edit *config.Profile) {
 			_, err = config.AddProfile(p, password.Text(), makeDefault.IsChecked())
 		}
 		if err != nil {
+			if edit != nil { // it may be saved but for the old one's secrets
+				refreshProfiles()
+			}
 			showError(err)
 			return
 		}

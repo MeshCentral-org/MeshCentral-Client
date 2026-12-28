@@ -164,7 +164,7 @@ func start(bin, addr string, shells int, id string) (*proc, error) {
 	}
 	conf := map[string]any{
 		"default_profile": "guibench",
-		"profiles":        []map[string]string{{"name": "guibench", "server": addr, "username": id}},
+		"profiles":        []map[string]string{{"name": "guibench", "server": addr, "username": id, "password": "p"}},
 	}
 	b, _ := json.Marshal(conf)
 	os.MkdirAll(filepath.Join(p.cfg, "mcc"), 0o700)
@@ -178,8 +178,8 @@ func start(bin, addr string, shells int, id string) (*proc, error) {
 	}
 	if *headless {
 		// A session bus of its own that starts no services: the keyring would
-		// wait for an unlock prompt nobody sees, without one the password
-		// lookup fails at once (the fake server takes any).
+		// wait for an unlock prompt nobody sees, without one the lookup
+		// fails at once and the config's password is used.
 		busConf := filepath.Join(p.cfg, "bus.conf")
 		os.WriteFile(busConf, []byte(`<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth>`+
 			`<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>`), 0o600)

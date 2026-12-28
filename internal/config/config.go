@@ -24,6 +24,7 @@ func CreateConfig(p Profile, password string) error {
 	if p.Name == "" {
 		p.Name = "default"
 	}
+	viper.SetConfigPermissions(0o600)
 	// Create profile without password in config
 	viper.Set("profiles", []Profile{{Name: p.Name, Server: p.Server, Username: p.Username, SSO: p.SSO, Description: p.Description}})
 	viper.Set("default_profile", p.Name)
@@ -54,6 +55,7 @@ func CreateConfig(p Profile, password string) error {
 }
 
 func LoadConfig() error {
+	viper.SetConfigPermissions(0o600)
 	viper.SetConfigType(configType)
 
 	if viper.ConfigFileUsed() == "" {

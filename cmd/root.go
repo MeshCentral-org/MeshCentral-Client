@@ -34,7 +34,7 @@ var rootCmd = &cobra.Command{
 		config.LoadConfig()
 
 		// Migrate plaintext passwords to keyring
-		if err := migratePasswords(); err != nil {
+		if err := config.MigratePasswords(); err != nil {
 			pterm.Warning.Println("Password migration warning:", err)
 		}
 
@@ -47,34 +47,6 @@ var rootCmd = &cobra.Command{
 	// Uncomment the following line if your bare application
 	// has an action associated with it:
 	// Run: func(cmd *cobra.Command, args []string) { },
-}
-
-func migratePasswords() error {
-	var profiles []map[string]interface{}
-	viper.UnmarshalKey("profiles", &profiles)
-
-	modified := false
-	for i, p := range profiles {
-		if pwd, ok := p["password"].(string); ok && pwd != "" {
-			// Store in keyring
-			name, _ := p["name"].(string)
-			server, _ := p["server"].(string)
-			username, _ := p["username"].(string)
-			prof := config.Profile{Name: name, Server: server, Username: username}
-			if err := prof.SetPassword(pwd); err != nil {
-				return err
-			}
-			// Remove from config
-			delete(profiles[i], "password")
-			modified = true
-		}
-	}
-
-	if modified {
-		viper.Set("profiles", profiles)
-		return viper.WriteConfig()
-	}
-	return nil
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.

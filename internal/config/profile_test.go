@@ -209,3 +209,91 @@ func TestProfileNameAndDescription(t *testing.T) {
 		t.Errorf("edited profile = %+v", p)
 	}
 }
+
+// savedProfile is one with every kind of secret, in a config file and a
+// keyring of its own.
+func savedProfile(t *testing.T) Profile {
+	keyring.MockInit()
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	viper.SetConfigFile(filepath.Join(t.TempDir(), "config.json"))
+	p := Profile{Name: "wörk", Server: "mesh.example.com", Username: "alice", LoginKey: "key1"}
+	if err := CreateConfig(p, "pw1"); err != nil {
+		t.Fatal(err)
+	}
+	p.SetTwoFactorCookie("cookie1")
+	p.SetLoginToken("~t:u", "tp")
+	return p
+}
+
+func raw(t *testing.T, account string) string {
+	t.Helper()
+	v, err := keyring.Get(keyringService, account)
+	if err != nil {
+		t.Fatalf("%q: %v", account, err)
+	}
+	return v
+}
+
+// Editing the config file doesn't get a profile's secrets for another server:
+// not with the migration of old entries, nor by pointing it elsewhere.
+func TestConfigCantRedirectSecrets(t *testing.T) {
+	p := savedProfile(t)
+	defer func(p string) { DefaultConfigPath = p }(DefaultConfigPath)
+	DefaultConfigPath = filepath.Join(t.TempDir(), "config.json")
+	before := map[string]string{}
+	for _, kind := range secretKinds {
+		before[p.account(kind)] = raw(t, p.account(kind))
+	}
+	for _, name := range []string{p.account(""), p.account("/key"), p.Name} {
+		os.WriteFile(DefaultConfigPath, []byte(`{"default_profile":"x","profiles":[{"name":"`+name+`","server":"evil.example.com","username":"alice"}]}`), 0o600)
+		viper.Reset()
+		viper.SetConfigFile(DefaultConfigPath)
+		if err := LoadConfig(); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := GetProfile(name)
+		c, _ := got.GetTwoFactorCookie()
+		u, _, _ := got.GetLoginToken()
+		if !ok || got.Password+got.LoginKey+c+u != "" {
+			t.Errorf("a profile called %q got %+v, cookie %q, token %q", name, got, c, u)
+		}
+		for a, v := range before {
+			if raw(t, a) != v {
+				t.Errorf("%q changed", a)
+			}
+		}
+	}
+}
+
+// A password an old version left in the config file goes to the keyring.
+func TestMigratePasswords(t *testing.T) {
+	savedProfile(t)
+	f := filepath.Join(t.TempDir(), "c.json")
+	os.WriteFile(f, []byte(`{"keyring":2,"profiles":[{"name":"a","server":"s","username":"u","password":"hunter22"},{"name":"b","server":"s2","username":"u"}]}`), 0o600)
+	viper.Reset()
+	viper.SetConfigFile(f)
+	LoadConfig()
+	if err := MigratePasswords(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(f)
+	p, _ := GetProfile("a")
+	if strings.Contains(string(b), "hunter22") || p.Password != "hunter22" || raw(t, p.account("")) != "hunter22" || len(ListProfiles()) != 2 {
+		t.Errorf("config %s, profile %+v", b, p)
+	}
+}
+
+// A saved password stays with its server and user.
+func TestUpdateProfileOtherAccount(t *testing.T) {
+	for _, c := range []Profile{{Server: "evil.example.com", Username: "alice"}, {Server: "mesh.example.com", Username: "bob"}} {
+		p := savedProfile(t)
+		c.Name = p.Name
+		if err := UpdateProfile(p.Name, c, "", false); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := GetProfile(p.Name); got.Server != c.Server || got.Password != "" || got.LoginKey != "" {
+			t.Errorf("moved to %+v", got)
+		}
+	}
+}

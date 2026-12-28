@@ -37,7 +37,12 @@ func TestLoginTimeout(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	err := StartSocketAs(config.Profile{Name: "test", Server: strings.TrimPrefix(server.URL, "https://")})
+	p := config.Profile{Name: "test", Server: strings.TrimPrefix(server.URL, "https://")}
+	if err := StartSocketAs(p); err == nil || !strings.Contains(err.Error(), "no saved password") {
+		t.Errorf("login without a password returned %v", err)
+	}
+	p.Password = "p"
+	err := StartSocketAs(p)
 	var timeout net.Error
 	if !errors.As(err, &timeout) || !timeout.Timeout() {
 		t.Fatalf("login returned %v, want an authentication timeout", err)

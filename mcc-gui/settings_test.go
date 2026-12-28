@@ -476,7 +476,7 @@ func TestConnectAtStart(t *testing.T) {
 	server := httptest.NewTLSServer(loginHandler())
 	defer server.Close()
 	host := strings.TrimPrefix(server.URL, "https://")
-	viper.Set("profiles", []map[string]any{{"name": "home", "server": host}, {"name": "work", "server": host}})
+	viper.Set("profiles", []map[string]any{{"name": "home", "server": host}, {"name": "work", "server": host, "password": "p"}})
 	t.Cleanup(viper.Reset)
 
 	ui(t, func() {
@@ -529,7 +529,7 @@ func TestConnectAtStartRetries(t *testing.T) {
 	}
 	host := l.Addr().String()
 	l.Close() // refused until the server starts
-	viper.Set("profiles", []map[string]any{{"name": "home", "server": host}})
+	viper.Set("profiles", []map[string]any{{"name": "home", "server": host, "password": "p"}})
 	t.Cleanup(viper.Reset)
 	every := startRetryEvery
 	startRetryEvery = 50 * time.Millisecond

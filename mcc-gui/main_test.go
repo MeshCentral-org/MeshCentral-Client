@@ -539,7 +539,11 @@ func TestProfileLoginKey(t *testing.T) {
 	if err := config.CreateConfig(config.Profile{Name: "work", Server: "mesh.example.com", Username: "alice", LoginKey: "old1"}, "pw1"); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ shown, typed string }{{"old1", " abc123 "}, {"abc123", ""}} {
+	for _, c := range []struct {
+		typed  string
+		remove bool
+		want   string
+	}{{" abc123 ", false, "abc123"}, {"", false, "abc123"}, {"", true, ""}} {
 		ui(t, func() {
 			refreshProfiles()
 			p, _ := config.GetProfile("work")
@@ -548,22 +552,26 @@ func TestProfileLoginKey(t *testing.T) {
 				if !w.IsVisible() || w.WindowTitle() != "Edit profile" {
 					continue
 				}
-				var edits []*qt.QLineEdit
-				for _, o := range w.Children() {
-					if o.Inherits("QLineEdit") {
-						edits = append(edits, qt.UnsafeNewQLineEdit(o.UnsafePointer()))
+				// The key, beside its Remove button.
+				for _, o := range descendants(w.QObject, "QPushButton") {
+					b := qt.UnsafeNewQPushButton(o.UnsafePointer())
+					if b.Text() != "Remove" {
+						continue
+					}
+					key := qt.UnsafeNewQLineEdit(descendants(b.ParentWidget().QObject, "QLineEdit")[0].UnsafePointer())
+					if key.Text() != "" || key.PlaceholderText() != "unchanged" || key.EchoMode() != qt.QLineEdit__Password {
+						t.Errorf("login key field shows %q, %q in echo mode %d", key.Text(), key.PlaceholderText(), key.EchoMode())
+					}
+					key.SetText(c.typed)
+					if c.remove {
+						b.Click()
 					}
 				}
-				key := edits[len(edits)-1]
-				if key.Text() != c.shown || key.EchoMode() != qt.QLineEdit__Password {
-					t.Errorf("login key field shows %q in echo mode %d, want %q masked", key.Text(), key.EchoMode(), c.shown)
-				}
-				key.SetText(c.typed)
 				qt.UnsafeNewQDialog(w.UnsafePointer()).Accept()
 			}
 		})
-		if p, _ := config.GetProfile("work"); p.LoginKey != strings.TrimSpace(c.typed) || p.Password != "pw1" {
-			t.Errorf("saved login key %q, password %q, want %q and the password kept", p.LoginKey, p.Password, strings.TrimSpace(c.typed))
+		if p, _ := config.GetProfile("work"); p.LoginKey != c.want || p.Password != "pw1" {
+			t.Errorf("saved login key %q, password %q, want %q and the password kept", p.LoginKey, p.Password, c.want)
 		}
 	}
 }
@@ -1465,6 +1473,93 @@ func TestPowerMenu(t *testing.T) {
 		asked.Button(qt.QMessageBox__No).Click() // not connected, a send would fail with an error
 		if errors() != before {
 			t.Error("No still sent it")
+		}
+	})
+}
+
+// formEdits are a form's line edits, from the top.
+func formEdits(w *qt.QWidget) (edits []*qt.QLineEdit) {
+	for _, o := range w.Children() {
+		if o.Inherits("QLineEdit") {
+			edits = append(edits, qt.UnsafeNewQLineEdit(o.UnsafePointer()))
+		}
+	}
+	return edits
+}
+
+// visibleForm is the open dialog called title.
+func visibleForm(t *testing.T, title string) (w *qt.QWidget, ok *qt.QPushButton) {
+	for _, w := range qt.QApplication_TopLevelWidgets() {
+		if w.IsVisible() && w.WindowTitle() == title {
+			for _, o := range w.Children() {
+				if o.Inherits("QDialogButtonBox") {
+					return w, qt.UnsafeNewQDialogButtonBox(o.UnsafePointer()).Button(qt.QDialogButtonBox__Ok)
+				}
+			}
+		}
+	}
+	t.Errorf("no dialog %q", title)
+	return nil, nil
+}
+
+// Another server or user in a profile needs its password again, the saved one
+// would go there.
+func TestProfileOtherServer(t *testing.T) {
+	keyring.MockInit()
+	viper.SetConfigFile(filepath.Join(t.TempDir(), "config.json"))
+	t.Cleanup(func() { keyring.MockInit(); viper.Reset() })
+	if err := config.CreateConfig(config.Profile{Name: "work", Server: "mesh.example.com", Username: "alice", LoginKey: "key1"}, "pw1"); err != nil {
+		t.Fatal(err)
+	}
+	ui(t, func() {
+		refreshProfiles()
+		p, _ := config.GetProfile("work")
+		showProfileDialog(false, &p)
+		w, ok := visibleForm(t, "Edit profile")
+		if w == nil {
+			return
+		}
+		e := formEdits(w) // name, description, server, username, password
+		server, username, password := e[2], e[3], e[4]
+		for _, c := range []struct {
+			server, username, password string
+			ok                         bool
+		}{{"mesh.example.com", "alice", "", true}, {"evil.example.com", "alice", "", false}, {"mesh.example.com", "bob", "", false}, {"evil.example.com", "alice", "pw2", true}} {
+			server.SetText(c.server)
+			username.SetText(c.username)
+			password.SetText(c.password)
+			if ok.IsEnabled() != c.ok {
+				t.Errorf("%+v: Save enabled %v", c, ok.IsEnabled())
+			}
+		}
+		ok.Click()
+		if p, _ := config.GetProfile("work"); p.Server != "evil.example.com" || p.Password != "pw2" || p.LoginKey != "" {
+			t.Errorf("saved %+v", p)
+		}
+	})
+}
+
+// Skipping TLS verification is for the profile it was ticked for.
+func TestSkipVerifyPerProfile(t *testing.T) {
+	viper.Set("profiles", []map[string]any{{"name": "lab", "server": "lab.example.com"}, {"name": "work", "server": "mesh.example.com"}})
+	t.Cleanup(viper.Reset)
+	ui(t, func() {
+		refreshProfiles()
+		insecureChk.SetChecked(true)
+		refreshProfiles()
+		if !insecureChk.IsChecked() {
+			t.Error("unticked for the same profile")
+		}
+		profileSel.SetCurrentIndex(1)
+		if insecureChk.IsChecked() {
+			t.Error("still ticked for another profile")
+		}
+		insecureChk.SetChecked(true)
+		viper.Set("profiles", []map[string]any{{"name": "lab", "server": "lab.example.com"}, {"name": "work", "server": "other.example.com"}})
+		refreshProfiles()
+		profileSel.SetCurrentIndex(1)
+		if insecureChk.IsChecked() {
+			t.Error("still ticked for another server")
 		}
 	})
 }

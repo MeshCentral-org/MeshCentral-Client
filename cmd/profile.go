@@ -41,7 +41,7 @@ var profileListCmd = &cobra.Command{
 	Short:   "List all profiles",
 	Long:    ``,
 	Run: func(cmd *cobra.Command, args []string) {
-		printProfileTable(config.GetProfiles())
+		printProfileTable(config.ListProfiles())
 	},
 }
 
@@ -51,7 +51,7 @@ var profileRmCmd = &cobra.Command{
 	Short:   "Remove a profile",
 	Long:    ``,
 	Run: func(cmd *cobra.Command, args []string) {
-		config.RemoveProfile(args[0])
+		pExit("Remove profile:", config.RemoveProfile(args[0]))
 		pterm.Info.Println("Removed profile: ", args[0])
 	},
 }

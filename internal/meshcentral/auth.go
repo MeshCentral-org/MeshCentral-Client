@@ -60,6 +60,12 @@ func StartSocketAs(p config.Profile) error {
 	// token once connected. The cookie is reset so one left by an earlier
 	// session (GUI reconnecting with another profile) can't log in.
 	settings.AuthCookie = ""
+	if !p.SSO && p.Password == "" { // the server counts failed logins
+		if p.SecretsErr != nil {
+			return p.SecretsErr
+		}
+		return fmt.Errorf("there is no saved password for profile %s", p.Name)
+	}
 	if p.SSO {
 		p.Username, p.Password, _ = p.GetLoginToken()
 		if p.Username == "" {

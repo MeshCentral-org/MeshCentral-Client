@@ -178,6 +178,7 @@ func TestDeviceLinks(t *testing.T) {
 			}
 		}
 		refreshProfiles()
+		profileSel.SetCurrentIndex(1) // the tick is the picked profile's
 		insecureChk.SetChecked(true)
 		saveCustomPresets(nil)
 		setProfilePref("pw", "routePresets", `[{"Name":"WinBox","Port":1,"Open":"program","Program":"winbox","Args":"%L:%P"}]`)

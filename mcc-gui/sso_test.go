@@ -63,6 +63,7 @@ func TestRouterLinkLogin(t *testing.T) {
 			}
 		}
 		refreshProfiles()
+		profileSel.SetCurrentIndex(1) // the tick is the picked profile's
 		insecureChk.SetChecked(true)
 		handleRouterLink("mcrouter://" + host + "/control.ashx?c=cookie1&t=hash")
 	})

@@ -28,7 +28,7 @@ func TestScreenshot(t *testing.T) {
 		t.Fatal("use make gui-shots to start the dummy server and capture both themes")
 	}
 	keyring.MockInit()
-	viper.Set("profiles", []map[string]string{{"name": "Demo", "server": server, "username": "alice"}})
+	viper.Set("profiles", []map[string]string{{"name": "Demo", "server": server, "username": "alice", "password": "p"}})
 	viper.Set("default_profile", "Demo")
 	defer viper.Reset()
 	loadPrefs(filepath.Join(t.TempDir(), "prefs.json"))
@@ -77,7 +77,7 @@ func TestScreenshot(t *testing.T) {
 		selectDevice("7")
 		showSSHConfig()
 		saveDialog(t, filepath.Join(dir, variant+"-ssh-config.png"))
-		showProfileDialog(false, &config.Profile{Name: "Demo", Server: server, Username: "alice"})
+		showProfileDialog(false, &config.Profile{Name: "Demo", Server: server, Username: "alice", Password: "p"})
 		saveDialog(t, filepath.Join(dir, variant+"-profile.png"))
 		showAbout()
 		saveDialog(t, filepath.Join(dir, variant+"-about.png"))
