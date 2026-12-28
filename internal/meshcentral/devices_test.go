@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -156,6 +157,20 @@ func TestDeviceQueryWriteFailure(t *testing.T) {
 	}
 }
 
+func TestLastSeen(t *testing.T) {
+	controlServer(t, func(ws *websocket.Conn) {
+		var req map[string]any
+		if ws.ReadJSON(&req) == nil && req["action"] == "lastconnects" {
+			ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"lastconnects","lastconnects":{"node//1":1793000000000,"node//2":null}}`))
+		}
+		ws.ReadJSON(&req)
+	}, handleReply)
+	seen, err := LastSeen()
+	if err != nil || len(seen) != 1 || seen["node//1"].UnixMilli() != 1793000000000 {
+		t.Errorf("%v, %v", seen, err)
+	}
+}
+
 func TestHandleEventCommand(t *testing.T) {
 	settings.groups = map[string]string{"mesh//1": "Lab"}
 	var got []NodeEvent
@@ -166,7 +181,7 @@ func TestHandleEventCommand(t *testing.T) {
 		`{"action":"event","event":{"action":"nodeconnect","nodeid":"node//1","conn":1,"pwr":1}}`,
 		// Edits from the web UI only name the device inside node.
 		`{"action":"event","event":{"action":"changenode","node":{"_id":"node//2","meshid":"mesh//1","name":"Bench","rname":"bench","osdesc":"Fedora","ip":"192.0.2.1",` +
-			`"desc":"Rack 2","tags":["lab","ci"],"users":["alice"],"agent":{"id":6,"ver":0,"tag":"rack","caps":15},"intelamt":{"state":2},"wsc":{"antiVirus":"OK","firewall":"OFF"}}}}`,
+			`"desc":"Rack 2","tags":["lab","ci"],"users":["alice"],"lusers":["alice"],"idletime":300,"lastbootuptime":"unknown","agent":{"id":6,"ver":0,"tag":"rack","caps":15,"core":"v1"},"intelamt":{"state":2,"flags":4,"host":"amt.example.com"},"wsc":{"antiVirus":"OK","firewall":"OFF"}}}}`,
 		`{"action":"event","event":{"action":"changenode","nodeid":"node//3"}}`,
 		`{"action":"event","event":{"action":"addnode","node":{"_id":"node//4","name":"No group"}}}`,
 		`{"action":"event","event":{"action":"servertimelinestats"}}`,
@@ -186,6 +201,7 @@ func TestHandleEventCommand(t *testing.T) {
 	}
 	want := Device{Id: "node//2", Name: "bench", DisplayName: "Bench", OS: "Fedora", BaseOS: "Linux", IP: "192.0.2.1", MeshID: "mesh//1", Group: "Lab",
 		Desc: "Rack 2", Tags: []string{"lab", "ci"}, Users: []string{"alice"}, Agent: true, AgentTag: "rack", Caps: 15, AMT: true, AMTState: "2",
+		LockedUsers: []string{"alice"}, Idle: 5 * time.Minute, Boot: "unknown", AgentType: "Linux 64bit", AgentVer: "v1", AMTMode: "ACM", AMTHost: "amt.example.com",
 		WSC: &WSC{AV: "OK", Firewall: "OFF"}}
 	if e := got[1]; e.NodeID != "node//2" || e.Device == nil || !reflect.DeepEqual(*e.Device, want) {
 		t.Errorf("changenode with node: %+v %+v", e, e.Device)

@@ -423,6 +423,7 @@ func (sp *settingsPage) build() {
 		}
 	})
 	look.AddRowWithWidget(branding.QWidget)
+	v.AddWidget(sp.fieldsBox())
 	devices := section("Devices")
 	devices.AddRow3("Double-click a device", combo("deviceAction", deviceActions, nil).QWidget)
 	devices.AddRow3("Shell on Windows", combo("windowsShell", windowsShells, nil).QWidget)
@@ -509,6 +510,30 @@ func (sp *settingsPage) build() {
 	scroll.SetWidget(page)
 	scroll.SetFrameShape(qt.QFrame__NoFrame)
 	sp.w = scroll.QWidget
+}
+
+// fieldsBox picks what the device list shows under each name.
+func (sp *settingsPage) fieldsBox() *qt.QWidget {
+	const columns = 3
+	box := qt.NewQGroupBox3("Device list")
+	grid := qt.NewQGridLayout(box.QWidget)
+	hint := qt.NewQLabel3("What to show under each device's name. Hover over a device to read a line that's cut off.")
+	hint.SetWordWrap(true)
+	hint.SetForegroundRole(qt.QPalette__PlaceholderText)
+	grid.AddWidget3(hint.QWidget, 0, 0, 1, columns)
+	for i, f := range deviceFields {
+		c := qt.NewQCheckBox3(f.label)
+		show := func() {
+			c.BlockSignals(true)
+			c.SetChecked(slices.Contains(shownFields(), f.key))
+			c.BlockSignals(false)
+		}
+		show()
+		sp.syncs = append(sp.syncs, show)
+		c.OnToggled(func(on bool) { showField(f.key, on) })
+		grid.AddWidget2(c.QWidget, 1+i/columns, i%columns)
+	}
+	return box.QWidget
 }
 
 // setChoiceIcons tints a combo's choice icons for the palette.

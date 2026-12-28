@@ -772,9 +772,9 @@ func buildTree() {
 		rd.selected = opt.State()&qt.QStyle__State_Selected != 0
 		paintRow(p, opt.Rect(), opt.Palette(), selected, rd)
 	})
-	// Hovering a device in use lists its sessions.
+	// Hovering a device shows what its row cuts off, and lists its sessions.
 	delegate.OnHelpEvent(func(super func(*qt.QHelpEvent, *qt.QAbstractItemView, *qt.QStyleOptionViewItem, *qt.QModelIndex) bool, e *qt.QHelpEvent, view *qt.QAbstractItemView, opt *qt.QStyleOptionViewItem, idx *qt.QModelIndex) bool {
-		if tip := sessionsTip(itemID(idx)); tip != "" && e.Type() == qt.QEvent__ToolTip {
+		if tip := deviceTip(itemID(idx), opt.Rect().Width()); tip != "" && e.Type() == qt.QEvent__ToolTip {
 			qt.QToolTip_ShowText(e.GlobalPos(), tip)
 			return true
 		}
@@ -1503,6 +1503,7 @@ func flushNodeEvents() {
 				state := "online"
 				if e.Pwr == 0 {
 					state = "offline"
+					lastSeen[d.Id] = time.Now()
 				}
 				logf("%s is %s", deviceName(*d), state)
 				changed, refilter = true, true
@@ -1559,9 +1560,13 @@ func flushNodeEvents() {
 // setDevices replaces the device list and rebuilds the tree.
 func setDevices(devs []meshcentral.Device) {
 	devices = devs
+	if len(devs) == 0 {
+		clear(lastSeen)
+	}
 	sortDevices()
 	applyFilter()
 	updateDeviceBar()
+	loadLastSeen()
 }
 
 // sortDevices sorts devices by name, the order the tree shows them in.
@@ -1857,19 +1862,30 @@ func treeRowData(id string) rowData {
 	d := devices[i]
 	rd := rowData{
 		title: deviceName(d),
-		sub:   strings.Join(slices.DeleteFunc([]string{d.Name, d.IP, d.OS}, func(s string) bool { return s == "" }), " · "),
+		sub:   strings.Join(deviceTexts(&d), " · "),
 		icon:  osIconName(d.OS, d.BaseOS),
-	}
-	if d.Local {
-		rd.sub = strings.TrimPrefix(rd.sub+" · no agent", " · ")
 	}
 	if d.Pwr == 0 {
 		rd.muted, rd.iconOff = true, true
-		rd.sub = "offline · " + rd.sub
 	} else {
 		rd.badge = strings.Join(meshcentral.SessionUsers(d.Sessions), ", ")
 	}
 	return rd
+}
+
+// deviceTip is the tooltip of a device row of that width: the line under the
+// name if it's cut off, then the open sessions.
+func deviceTip(id string, width int) string {
+	tip := sessionsTip(id)
+	rd := treeRowData(id)
+	if rd.inline || !subElided(rd, width) {
+		return tip
+	}
+	lines := strings.Split(html.EscapeString(rd.sub), " · ")
+	if tip != "" {
+		lines = append(lines, tip)
+	}
+	return "<p style='white-space:pre-wrap'>" + strings.Join(lines, "<br>") + "</p>"
 }
 
 // sessionsTip lists the sessions open on an online device, by kind, "" for

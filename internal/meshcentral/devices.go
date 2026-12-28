@@ -2,6 +2,7 @@ package meshcentral
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,6 +63,9 @@ func parseNode(meshID string, node map[string]interface{}) (d Device, ok bool) {
 		Tags:        strs(node["tags"]),
 		Users:       strs(node["users"]),
 		UPNUsers:    strs(node["upnusers"]),
+		LockedUsers: strs(node["lusers"]),
+		Boot:        bootTime(node["lastbootuptime"], time.Millisecond),
+		Idle:        time.Duration(max(0, num("idletime"))) * time.Second, // -1 for unknown
 		Sessions:    parseSessions(node["sessions"]),
 		Ports:       Ports{SSH: num("sshport"), RDP: num("rdpport"), VNC: num("rfbport"), HTTP: num("httpport"), HTTPS: num("httpsport")},
 	}
@@ -71,9 +75,24 @@ func parseNode(meshID string, node map[string]interface{}) (d Device, ok bool) {
 		if caps, ok := agent["caps"].(float64); ok {
 			d.Caps = int(caps)
 		}
+		if id, _ := agent["id"].(float64); id > 0 {
+			d.AgentType = pick(agentNames, int(id), "")
+		}
+		d.AgentVer = str(agent["core"])
 	}
 	if amt := obj(node["intelamt"]); amt != nil {
-		d.AMT, d.AMTState = true, str(amt["state"])
+		d.AMT, d.AMTState, d.AMTHost = true, str(amt["state"]), str(amt["host"])
+		flags, _ := amt["flags"].(float64)
+		switch {
+		case d.AMTState == "0":
+			d.AMTMode = "not activated"
+		case d.AMTState == "1":
+			d.AMTMode = "in activation"
+		case d.AMTState == "2" && int(flags)&2 != 0:
+			d.AMTMode = "CCM"
+		case d.AMTState == "2" && int(flags)&4 != 0:
+			d.AMTMode = "ACM"
+		}
 	}
 	if wsc := obj(node["wsc"]); wsc != nil {
 		d.WSC = &WSC{str(wsc["antiVirus"]), str(wsc["autoUpdate"]), str(wsc["firewall"])}
@@ -82,6 +101,7 @@ func parseNode(meshID string, node map[string]interface{}) (d Device, ok bool) {
 	// as the web UI offers to connect to it. Its address is its host.
 	if num("mtype") == GroupLocal || settings.groupTypes[meshID] == GroupLocal {
 		d.Local, d.Pwr = true, 1
+		d.AgentType = "" // only stands for the OS
 		d.Host, d.Relay = text("host"), settings.groupRelays[meshID]
 		d.IP = cmp.Or(d.IP, d.Host)
 	}
@@ -230,6 +250,24 @@ func QueryDevices() ([]Device, error) {
 	settings.deviceMu.Lock()
 	defer settings.deviceMu.Unlock()
 	return slices.Clone(settings.Devices), nil
+}
+
+// LastSeen is when each device the user can see last connected or
+// disconnected, by its ID. The device list doesn't have it.
+func LastSeen() (map[string]time.Time, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), deviceQueryTimeout)
+	defer cancel()
+	reply, err := request(ctx, replyKey("lastconnects", ""), []byte(`{"action":"lastconnects"}`))
+	if err != nil {
+		return nil, fmt.Errorf("unable to get when devices were last seen: %w", err)
+	}
+	seen := map[string]time.Time{}
+	for id, v := range obj(reply["lastconnects"]) {
+		if ms, ok := v.(float64); ok && ms > 0 {
+			seen[id] = time.UnixMilli(int64(ms))
+		}
+	}
+	return seen, nil
 }
 
 // RunCommand dispatches a shell command to nodeID and returns as soon as the

@@ -22,6 +22,7 @@ Ctrl+K (Cmd+K on macOS, Ctrl+Shift+K inside a shell) searches every device, most
 ### Device list
 
 - **Open:** double-click a device or press Enter for a shell. Settings can change this to files, desktop, details or `ssh`.
+- **Choose what shows** under each device's name in **Settings**, **Device list**. The hostname, IP address and OS show by default; the logged in users, description, tags and the web UI's other list columns can be added. Hover over a device to read a line that's cut off.
 - **Right-click** a device or group for notes, power actions and **Add agent**, which gives the same downloads, install commands and QR codes as the web UI, also for groups with no devices yet.
 - **Sessions:** a device that someone has a desktop, shell, files or route session open on says so, live ("in use by bob, you"), whichever tool the session comes from. `mcc ls` has an "In use by" column. Search for `s:terminal` or `s:bob` to find these devices. A route counts only while a connection through it is open.
 - **Details** shows what the web UI's General and Details tabs do, and each session's user.
@@ -68,7 +69,7 @@ While the user hasn't answered, the tab shows the agent's message. Tabs and rout
 
 ### Settings
 
-Settings apply immediately and are kept per profile: theme, double-click action, terminal scrollback, auto-connect on start and route presets.
+Settings apply immediately and are kept per profile: theme, what the device list shows, double-click action, terminal scrollback, auto-connect on start and route presets.
 
 The window shows the logo, title and icon the server's administrator set for the web UI (`titlePicture`, `title` and `pwaLogo` in `config.json`; the title and icon need MeshCentral 1.1.31 or later). Settings can turn this off.
 

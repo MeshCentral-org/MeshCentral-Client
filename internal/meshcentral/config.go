@@ -31,17 +31,24 @@ type Device struct {
 	Tags        []string
 	Users       []string // logged in
 	UPNUsers    []string // the same users by principal name
+	LockedUsers []string // those of Users whose session is locked
 	Agent       bool     // has a mesh agent
 	AgentTag    string
-	Caps        int       // what the agent can open, Cap*; -1 where it reported none
-	AMT         bool      // has Intel AMT
-	AMTState    string    // Intel AMT's state number
-	WSC         *WSC      // nil where unreported
-	Sessions    []Session // open connections to the agent, by kind and user
-	Local       bool      // in a group of devices without an agent, reached by the server or a relay agent
-	SSHSaved    bool      // the server keeps an SSH login to the device for this user
-	Host        string    // Local: its address
-	Relay       string    // Local: the ID of the device whose agent reaches it, "" for the server
+	AgentType   string // as the web UI names it, "" if unknown
+	AgentVer    string // its core's version
+	Caps        int    // what the agent can open, Cap*; -1 where it reported none
+	AMT         bool   // has Intel AMT
+	AMTState    string // Intel AMT's state number
+	AMTMode     string // the state in words, CCM or ACM once activated
+	AMTHost     string
+	Boot        string        // when it last started, "" where unreported
+	Idle        time.Duration // since its user's last input, 0 where unreported or in use
+	WSC         *WSC          // nil where unreported
+	Sessions    []Session     // open connections to the agent, by kind and user
+	Local       bool          // in a group of devices without an agent, reached by the server or a relay agent
+	SSHSaved    bool          // the server keeps an SSH login to the device for this user
+	Host        string        // Local: its address
+	Relay       string        // Local: the ID of the device whose agent reaches it, "" for the server
 	Ports       Ports
 }
 

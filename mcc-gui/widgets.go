@@ -125,6 +125,17 @@ func paintRow(p *qt.QPainter, r *qt.QRect, pal *qt.QPalette, selected bool, d ro
 	}
 }
 
+// subElided reports whether paintRow cuts off d's smaller line in a row of
+// that width.
+func subElided(d rowData, width int) bool {
+	initRowFonts()
+	used := 2 * rowPad
+	if d.icon != "" {
+		used += rowIconSize + 3*rowPad
+	}
+	return rowFonts.fmSub.HorizontalAdvance(d.sub) > float64(width-used)
+}
+
 // highlightOK caches whether the palette's highlighted text reads on the
 // style's selected-row background, nil until a selected row is painted and
 // after palette changes. Native styles may tint selected rows lightly rather
