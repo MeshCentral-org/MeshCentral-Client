@@ -20,10 +20,10 @@ import (
 // The request carries nothing about the user or their devices.
 
 // releaseAPI answers with the latest release, tests replace it.
-var releaseAPI = "https://api.github.com/repos/MeshCentral-org/meshcentral-client/releases/latest"
+var releaseAPI = "https://api.github.com/repos/MeshCentral-org/MeshCentral-Client/releases/latest"
 
 const (
-	releasePages   = "https://github.com/MeshCentral-org/meshcentral-client/releases/"
+	releasePages   = "https://github.com/MeshCentral-org/MeshCentral-Client/releases/tag/"
 	updateInterval = 24 * time.Hour
 )
 
@@ -37,9 +37,13 @@ var (
 // updatesOn is whether the daily check is on, the default.
 func updatesOn() bool { return pref("updateCheck") != "off" }
 
-// latestRelease is the newest release the last check found, kept across
-// runs: its tag and its page.
-func latestRelease() (tag, page string) { return pref("updateLatest"), pref("updateURL") }
+// latestRelease is the tag of the newest release the last check found, kept
+// across runs.
+func latestRelease() string { return pref("updateLatest") }
+
+// releasePage is a release's page. It's made from the tag rather than taken
+// from GitHub's answer, whose address changes when the repo is renamed.
+func releasePage(tag string) string { return releasePages + tag }
 
 // newer reports whether release tag is later than version, both vX.Y.Z.
 func newer(tag, version string) bool {
@@ -71,7 +75,7 @@ func checkUpdates(now bool) {
 	checking, checkErr = true, ""
 	showUpdate()
 	go func() {
-		tag, page, err := fetchLatestRelease()
+		tag, err := fetchLatestRelease()
 		mainthread.Start(func() {
 			checking = false
 			if err != nil {
@@ -82,9 +86,8 @@ func checkUpdates(now bool) {
 			} else {
 				setPref("updateChecked", strconv.FormatInt(time.Now().Unix(), 10))
 				setPref("updateLatest", tag)
-				setPref("updateURL", page)
 				if newer(tag, version) {
-					logf("MeshCentral Client %s is available: %s", tag, page)
+					logf("MeshCentral Client %s is available: %s", tag, releasePage(tag))
 				}
 			}
 			showUpdate()
@@ -92,39 +95,37 @@ func checkUpdates(now bool) {
 	}()
 }
 
-func fetchLatestRelease() (tag, page string, err error) {
+func fetchLatestRelease() (string, error) {
 	req, err := http.NewRequest("GET", releaseAPI, nil)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "mcc-gui/"+version) // GitHub refuses requests without one
 	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("GitHub answered %s", resp.Status)
+		return "", fmt.Errorf("GitHub answered %s", resp.Status)
 	}
 	var r struct {
-		Tag  string `json:"tag_name"`
-		Page string `json:"html_url"`
+		Tag string `json:"tag_name"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-		return "", "", err
+		return "", err
 	}
-	// Only this project's release pages get opened.
-	if !releaseTag.MatchString(r.Tag) || !strings.HasPrefix(r.Page, releasePages) {
-		return "", "", fmt.Errorf("unexpected release %q at %q", r.Tag, r.Page)
+	if !releaseTag.MatchString(r.Tag) {
+		return "", fmt.Errorf("unexpected release %q", r.Tag)
 	}
-	return r.Tag, r.Page, nil
+	return r.Tag, nil
 }
 
 // showUpdate shows a newer release beside the Settings button, while the
 // check is on, and in About.
 func showUpdate() {
-	tag, _ := latestRelease()
+	tag := latestRelease()
 	if updateBtn != nil {
 		on := updatesOn() && newer(tag, version)
 		updateBtn.SetVisible(on)
@@ -137,14 +138,14 @@ func showUpdate() {
 
 // updateStatus is About's line on updates, as rich text.
 func updateStatus() string {
-	tag, page := latestRelease()
+	tag := latestRelease()
 	switch {
 	case checking:
 		return "Checking for updates…"
 	case checkErr != "":
 		return "Couldn't check for updates: " + html.EscapeString(checkErr)
 	case newer(tag, version):
-		return fmt.Sprintf(`<a href="%s">Version %s is available</a>`, page, tag)
+		return fmt.Sprintf(`<a href="%s">Version %s is available</a>`, releasePage(tag), tag)
 	case tag != "":
 		return "You have the latest version"
 	case !updatesOn():
@@ -154,8 +155,7 @@ func updateStatus() string {
 }
 
 func openLatestRelease() {
-	_, page := latestRelease()
-	if u, err := url.Parse(page); err == nil && strings.HasPrefix(page, releasePages) {
+	if u, err := url.Parse(releasePage(latestRelease())); err == nil {
 		if err := openURL(u); err != nil {
 			showError(err)
 		}

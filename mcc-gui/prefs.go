@@ -21,7 +21,8 @@ var prefs struct {
 	legacy map[string]string
 }
 
-// appPrefs are the app's rather than a profile's.
+// appPrefs are the app's rather than a profile's. updateURL is no longer used,
+// but older files have it and it mustn't be copied to the profiles.
 var appPrefs = []string{"lastProfile", "updateChecked", "updateLatest", "updateURL", "connectOnStart"}
 
 // The file's layout: the app's preferences, then each profile's.

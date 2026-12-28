@@ -33,16 +33,15 @@ func TestNewerRelease(t *testing.T) {
 
 func TestUpdateCheck(t *testing.T) {
 	var hits atomic.Int32
-	var tag, page atomic.Value
+	var tag atomic.Value
 	tag.Store("v1.11.0")
-	page.Store(releasePages + "tag/v1.11.0")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		if r.Header.Get("User-Agent") == "" {
 			http.Error(w, "no user agent", http.StatusForbidden)
 			return
 		}
-		fmt.Fprintf(w, `{"tag_name":%q,"html_url":%q}`, tag.Load(), page.Load())
+		fmt.Fprintf(w, `{"tag_name":%q}`, tag.Load())
 	}))
 	defer srv.Close()
 	savedAPI, savedVersion := releaseAPI, version
@@ -77,23 +76,21 @@ func TestUpdateCheck(t *testing.T) {
 
 	// Off, nothing is shown and only a check asked for is made.
 	tag.Store("v1.12.0")
-	page.Store(releasePages + "tag/v1.12.0")
 	mainthread.Wait(func() { setPref("updateCheck", "off"); setPref("updateChecked", "") })
 	check(false)
 	if hits.Load() != 2 {
 		t.Errorf("checked while off")
 	}
 	check(true)
-	if on, _ := shown(); on || hits.Load() != 3 || !strings.Contains(updateStatus(), "Version v1.12.0 is available") {
+	if on, _ := shown(); on || hits.Load() != 3 || !strings.Contains(updateStatus(), `/releases/tag/v1.12.0">Version v1.12.0 is available`) {
 		t.Errorf("off: shown %v, status %q", on, updateStatus())
 	}
 
-	// A page elsewhere than the project's releases isn't taken.
-	page.Store("https://example.com/v1.13.0")
-	tag.Store("v1.13.0")
+	// Only a release's tag is taken, the page's address is made from it.
+	tag.Store("../../../other/repo")
 	check(true)
-	if latest, _ := latestRelease(); latest != "v1.12.0" || !strings.Contains(updateStatus(), "Couldn't check") {
-		t.Errorf("took a foreign page: latest %q, status %q", latest, updateStatus())
+	if latest := latestRelease(); latest != "v1.12.0" || !strings.Contains(updateStatus(), "Couldn't check") {
+		t.Errorf("took a bad tag: latest %q, status %q", latest, updateStatus())
 	}
 
 	// Builds between releases don't check.
