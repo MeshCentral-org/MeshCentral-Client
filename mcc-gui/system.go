@@ -60,6 +60,7 @@ func (r *systemRow) retheme() {
 
 // refreshSystem shows what changed outside the app, if anything.
 func (sp *settingsPage) refreshSystem() {
+	sp.lock.refresh()
 	for _, r := range []*systemRow{sp.links, sp.cli} {
 		if r != nil {
 			r.refresh()

@@ -16,6 +16,8 @@ var rootCmd = &cobra.Command{
 	Short: "Command-line client for MeshCentral",
 	Long:  ``,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		config.AskAppPassword = askAppPassword
+
 		c, _ := cmd.Flags().GetString("config")
 		if c != "" {
 			viper.SetConfigFile(c)

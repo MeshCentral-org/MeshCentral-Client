@@ -350,9 +350,12 @@ type form struct {
 	d      *qt.QDialog
 	fl     *qt.QFormLayout
 	ok     *qt.QPushButton
+	cancel *qt.QPushButton
 	foot   *qt.QHBoxLayout // the buttons' row
 	errLbl *qt.QLabel
 	checks []func() (edited bool, err error)
+	// try runs on OK, an error shows and keeps the dialog open.
+	try func() error
 }
 
 func newForm(title, okText string) *form {
@@ -370,7 +373,17 @@ func newForm(title, okText string) *form {
 	box := qt.NewQDialogButtonBox4(qt.QDialogButtonBox__Ok | qt.QDialogButtonBox__Cancel)
 	f.ok = box.Button(qt.QDialogButtonBox__Ok)
 	f.ok.SetText(okText)
-	box.OnAccepted(f.d.Accept)
+	f.cancel = box.Button(qt.QDialogButtonBox__Cancel)
+	box.OnAccepted(func() {
+		if f.try != nil {
+			if err := f.try(); err != nil {
+				f.errLbl.SetText(err.Error())
+				f.errLbl.SetVisible(true)
+				return
+			}
+		}
+		f.d.Accept()
+	})
 	box.OnRejected(f.d.Reject)
 	f.foot = qt.NewQHBoxLayout2()
 	f.foot.AddWidget(box.QWidget)
@@ -413,6 +426,38 @@ func (f *form) lineEdit(label, text, placeholder string, validate func(string) e
 	e.OnTextEdited(func(string) { edited = true })
 	e.OnTextChanged(func(string) { f.validate() })
 	return e
+}
+
+// password is entry for a hidden password.
+func (f *form) password(label string, validate func(string) error) *qt.QLineEdit {
+	e := f.entry(label, "", "", validate)
+	hideText(e)
+	return e
+}
+
+// hideText hides what's typed in e, a password or the like, with an eye
+// button in the field to show it.
+func hideText(e *qt.QLineEdit) {
+	eye := e.AddAction2(icon("eye"), qt.QLineEdit__TrailingPosition)
+	show := func(on bool) {
+		mode, name, tip := qt.QLineEdit__Password, "eye", "Show"
+		if on {
+			mode, name, tip = qt.QLineEdit__Normal, "eye-slash", "Hide"
+		}
+		e.SetEchoMode(mode)
+		eye.SetIcon(icon(name))
+		eye.SetText(tip) // for screen readers
+		eye.SetToolTip(tip)
+	}
+	show(false)
+	eye.OnTriggered(func() { show(e.EchoMode() == qt.QLineEdit__Password) })
+}
+
+// addText adds a paragraph across the form.
+func (f *form) addText(text string) {
+	l := qt.NewQLabel3(text)
+	l.SetWordWrap(true)
+	f.fl.AddRowWithWidget(l.QWidget)
 }
 
 type fieldError struct {

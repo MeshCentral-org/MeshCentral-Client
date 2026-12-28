@@ -210,27 +210,31 @@ func main() {
 
 	win.Show()
 	listenLinks()
-	if _, err := os.Stat(config.DefaultConfigPath); errors.Is(err, os.ErrNotExist) {
-		if link == "" { // the link offers its own profile
-			showProfileDialog(true, nil)
-		}
-	} else if err := config.LoadConfig(); err != nil {
-		showError(fmt.Errorf("unable to read %s: %w", config.DefaultConfigPath, err))
-	} else {
-		if benchShells < 0 { // its password isn't for the keyring
-			if err := config.MigratePasswords(); err != nil {
-				logf("Unable to move the config file's passwords to the keyring: %v", err)
+	whenUnlocked(func() {
+		link = cmp.Or(lockedLink, link)
+		lockedLink = ""
+		if _, err := os.Stat(config.DefaultConfigPath); errors.Is(err, os.ErrNotExist) {
+			if link == "" { // the link offers its own profile
+				showProfileDialog(true, nil)
+			}
+		} else if err := config.LoadConfig(); err != nil {
+			showError(fmt.Errorf("unable to read %s: %w", config.DefaultConfigPath, err))
+		} else {
+			if benchShells < 0 { // its password isn't for the keyring
+				if err := config.MigratePasswords(); err != nil {
+					logf("Unable to move the config file's passwords to the keyring: %v", err)
+				}
+			}
+			refreshProfiles()
+			benchStart()
+			if link == "" { // a link logs in its own profile
+				connectAtStart()
 			}
 		}
-		refreshProfiles()
-		benchStart()
-		if link == "" { // a link logs in its own profile
-			connectAtStart()
+		if link != "" {
+			handleRouterLink(link)
 		}
-	}
-	if link != "" {
-		handleRouterLink(link)
-	}
+	}, qt.QCoreApplication_Quit)
 	qt.QApplication_Exec()
 }
 
@@ -360,15 +364,21 @@ func buildUI() *qt.QWidget {
 	disconnectBtn.SetFlat(true)
 	disconnectBtn.OnClicked(disconnect)
 	addProfileBtn := iconButton("", "plus", "Add profile")
-	addProfileBtn.OnClicked(func() { showProfileDialog(false, nil) })
+	addProfileBtn.OnClicked(func() {
+		whenUnlocked(func() { showProfileDialog(false, nil) }, nil)
+	})
 	editProfileBtn := iconButton("", "pen-to-square", "Edit profile")
 	editProfileBtn.OnClicked(func() {
-		p, ok := config.GetProfile(profileSel.CurrentText())
-		if p.SecretsErr != nil {
-			showError(p.SecretsErr) // saving would drop what couldn't be read
-		} else if ok {
-			showProfileDialog(false, &p)
-		}
+		whenUnlocked(func() {
+			p, ok := config.GetProfile(profileSel.CurrentText())
+			if errors.Is(p.SecretsErr, config.ErrLockMissing) {
+				offerForget(p.SecretsErr)
+			} else if p.SecretsErr != nil && !errors.Is(p.SecretsErr, config.ErrDamaged) {
+				showError(p.SecretsErr) // saving would drop what couldn't be read
+			} else if ok {
+				showProfileDialog(false, &p)
+			}
+		}, nil)
 	})
 	rmProfileBtn := iconButton("", "trash-can", "Remove profile")
 	rmProfileBtn.OnClicked(func() {
@@ -982,6 +992,13 @@ func copyNodeID() {
 }
 
 func connect(insecure bool) {
+	if config.Locked() { // the CLI set an app password since the start
+		whenUnlocked(func() { connect(insecure) }, func() {
+			stopStartRetry()
+			pendingLink, pendingDevice = "", ""
+		})
+		return
+	}
 	name := profileSel.CurrentText()
 	if name == "" {
 		showInfo("No profile", "Add a profile first.")
@@ -1008,7 +1025,11 @@ func connect(insecure bool) {
 				if !retryStart(name, insecure, err) {
 					pendingDevice = ""
 					statusLabel.SetText("Disconnected")
-					showError(err)
+					if errors.Is(err, config.ErrLockMissing) {
+						offerForget(err)
+					} else {
+						showError(err)
+					}
 				}
 				return
 			}
@@ -2479,16 +2500,15 @@ func showProfileDialog(firstRun bool, edit *config.Profile) {
 	// Saved secrets only stay with the server and user they're for, see
 	// config.UpdateProfile, and aren't shown.
 	otherServer := func() bool { return edit != nil && server.Text() != edit.Server }
-	password := f.entry("Password", "", "", func(s string) error {
+	password := f.password("Password", func(s string) error {
 		if s == "" && edit != nil && edit.Password != "" && !sso.IsChecked() && (otherServer() || username.Text() != edit.Username) {
 			return errors.New("enter it again")
 		}
 		return nil
 	})
-	password.SetEchoMode(qt.QLineEdit__Password)
 	const keyHint = "only if the web UI's address needs ?key="
 	loginKey := f.lineEdit("Login key", "", keyHint, nil)
-	loginKey.SetEchoMode(qt.QLineEdit__Password)
+	hideText(loginKey)
 	keepKey := edit != nil && edit.LoginKey != ""
 	rmKey := qt.NewQPushButton3("Remove")
 	rmKey.SetToolTip("Remove the saved login key")
@@ -2503,6 +2523,8 @@ func showProfileDialog(firstRun bool, edit *config.Profile) {
 		}
 		rmKey.SetVisible(keepKey && !otherServer())
 		switch {
+		case edit.Password == "" && edit.SecretsErr != nil:
+			password.SetPlaceholderText("can't be read, enter it again")
 		case edit.Password == "":
 			password.SetPlaceholderText("none saved")
 		case otherServer() || username.Text() != edit.Username:
@@ -2571,7 +2593,11 @@ func showProfileDialog(firstRun bool, edit *config.Profile) {
 			if edit != nil { // it may be saved but for the old one's secrets
 				refreshProfiles()
 			}
-			showError(err)
+			if errors.Is(err, config.ErrLockMissing) {
+				offerForget(err)
+			} else {
+				showError(err)
+			}
 			return
 		}
 		refreshProfiles()
@@ -2605,7 +2631,7 @@ func promptToken(email2fa, sms2fa, emailSent bool) (string, bool) {
 		v := qt.NewQVBoxLayout(d.QWidget)
 		v.AddWidget(qt.NewQLabel3(msg).QWidget)
 		entry := qt.NewQLineEdit2()
-		entry.SetEchoMode(qt.QLineEdit__Password)
+		hideText(entry)
 		v.AddWidget(entry.QWidget)
 		for _, s := range []struct {
 			on         bool

@@ -238,29 +238,34 @@ func raw(t *testing.T, account string) string {
 // Editing the config file doesn't get a profile's secrets for another server:
 // not with the migration of old entries, nor by pointing it elsewhere.
 func TestConfigCantRedirectSecrets(t *testing.T) {
-	p := savedProfile(t)
-	defer func(p string) { DefaultConfigPath = p }(DefaultConfigPath)
-	DefaultConfigPath = filepath.Join(t.TempDir(), "config.json")
-	before := map[string]string{}
-	for _, kind := range secretKinds {
-		before[p.account(kind)] = raw(t, p.account(kind))
-	}
-	for _, name := range []string{p.account(""), p.account("/key"), p.Name} {
-		os.WriteFile(DefaultConfigPath, []byte(`{"default_profile":"x","profiles":[{"name":"`+name+`","server":"evil.example.com","username":"alice"}]}`), 0o600)
-		viper.Reset()
-		viper.SetConfigFile(DefaultConfigPath)
-		if err := LoadConfig(); err != nil {
-			t.Fatal(err)
+	for _, locked := range []bool{false, true} {
+		p := lockTest(t)
+		if locked {
+			SetAppPassword("", "correct horse")
 		}
-		got, ok := GetProfile(name)
-		c, _ := got.GetTwoFactorCookie()
-		u, _, _ := got.GetLoginToken()
-		if !ok || got.Password+got.LoginKey+c+u != "" {
-			t.Errorf("a profile called %q got %+v, cookie %q, token %q", name, got, c, u)
+		defer func(p string) { DefaultConfigPath = p }(DefaultConfigPath)
+		DefaultConfigPath = filepath.Join(t.TempDir(), "config.json")
+		before := map[string]string{}
+		for _, kind := range secretKinds {
+			before[p.account(kind)] = raw(t, p.account(kind))
 		}
-		for a, v := range before {
-			if raw(t, a) != v {
-				t.Errorf("%q changed", a)
+		for _, name := range []string{p.account(""), p.account("/key"), p.Name, lockAccount} {
+			os.WriteFile(DefaultConfigPath, []byte(`{"default_profile":"x","profiles":[{"name":"`+name+`","server":"evil.example.com","username":"alice"}]}`), 0o600)
+			viper.Reset()
+			viper.SetConfigFile(DefaultConfigPath)
+			if err := LoadConfig(); err != nil {
+				t.Fatal(err)
+			}
+			got, ok := GetProfile(name)
+			c, _ := got.GetTwoFactorCookie()
+			u, _, _ := got.GetLoginToken()
+			if !ok || got.Password+got.LoginKey+c+u != "" {
+				t.Errorf("locked %v, a profile called %q got %+v, cookie %q, token %q", locked, name, got, c, u)
+			}
+			for a, v := range before {
+				if raw(t, a) != v {
+					t.Errorf("%q changed", a)
+				}
 			}
 		}
 	}
@@ -268,7 +273,8 @@ func TestConfigCantRedirectSecrets(t *testing.T) {
 
 // A password an old version left in the config file goes to the keyring.
 func TestMigratePasswords(t *testing.T) {
-	savedProfile(t)
+	lockTest(t)
+	SetAppPassword("", "correct horse")
 	f := filepath.Join(t.TempDir(), "c.json")
 	os.WriteFile(f, []byte(`{"keyring":2,"profiles":[{"name":"a","server":"s","username":"u","password":"hunter22"},{"name":"b","server":"s2","username":"u"}]}`), 0o600)
 	viper.Reset()
@@ -279,15 +285,16 @@ func TestMigratePasswords(t *testing.T) {
 	}
 	b, _ := os.ReadFile(f)
 	p, _ := GetProfile("a")
-	if strings.Contains(string(b), "hunter22") || p.Password != "hunter22" || raw(t, p.account("")) != "hunter22" || len(ListProfiles()) != 2 {
+	if strings.Contains(string(b), "hunter22") || p.Password != "hunter22" || !strings.HasPrefix(raw(t, p.account("")), sealedPrefix) || len(ListProfiles()) != 2 {
 		t.Errorf("config %s, profile %+v", b, p)
 	}
 }
 
-// A saved password stays with its server and user.
+// A saved password stays with its server and user. A failed move keeps the
+// old entries.
 func TestUpdateProfileOtherAccount(t *testing.T) {
 	for _, c := range []Profile{{Server: "evil.example.com", Username: "alice"}, {Server: "mesh.example.com", Username: "bob"}} {
-		p := savedProfile(t)
+		p := lockTest(t)
 		c.Name = p.Name
 		if err := UpdateProfile(p.Name, c, "", false); err != nil {
 			t.Fatal(err)
@@ -295,5 +302,14 @@ func TestUpdateProfileOtherAccount(t *testing.T) {
 		if got, _ := GetProfile(p.Name); got.Server != c.Server || got.Password != "" || got.LoginKey != "" {
 			t.Errorf("moved to %+v", got)
 		}
+	}
+	p := lockTest(t)
+	SetAppPassword("", "correct horse")
+	keyring.Set(keyringService, p.account(""), sealedPrefix+"AAAA")
+	if err := UpdateProfile(p.Name, Profile{Name: "new", Server: p.Server, Username: p.Username}, "", false); err == nil {
+		t.Error("renamed over a password it can't read")
+	}
+	if got, ok := GetProfile(p.Name); !ok || got.LoginKey != "key1" || got.SecretsErr == nil {
+		t.Errorf("after a failed rename %+v", got)
 	}
 }

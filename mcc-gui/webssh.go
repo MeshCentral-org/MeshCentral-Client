@@ -121,8 +121,7 @@ func askSSHLogin(device, user string, p meshcentral.SSHPrompt) (meshcentral.SSHL
 		if p.Passphrase {
 			passLabel = "Key passphrase"
 		}
-		pass := f.entry(passLabel, "", "", nil)
-		pass.SetEchoMode(qt.QLineEdit__Password)
+		pass := f.password(passLabel, nil)
 		if !p.Passphrase {
 			keyEdit = f.lineEdit("Key file", "", "none, log in with the password", func(s string) error {
 				if s = strings.TrimSpace(s); s == "" {

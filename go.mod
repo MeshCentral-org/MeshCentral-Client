@@ -4,6 +4,7 @@ go 1.26.2
 
 require (
 	github.com/adrg/xdg v0.5.3
+	github.com/ccojocar/zxcvbn-go v1.0.4
 	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
 	github.com/charmbracelet/x/ansi v0.12.2
 	github.com/charmbracelet/x/vt v0.1.2
@@ -15,6 +16,7 @@ require (
 	github.com/srwiley/oksvg v0.1.0
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592
 	github.com/zalando/go-keyring v0.2.9
+	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 	rsc.io/qr v0.2.0

@@ -23,7 +23,7 @@ The app and the CLI do the same things, except where noted, and share profiles a
 - **SSH:** with your own OpenSSH client, including as a `ProxyCommand` for VS Code Remote-SSH. Also reaches devices without an agent, through the server.
 - **Management:** wake, sleep, restart or power off, run a command as root/SYSTEM or as the logged-in user, and add new devices.
 - **User consent:** ask the device's user before connecting. For remote desktop, also show a privacy bar and lock the screen afterwards.
-- **Sign-in:** several servers, two-factor authentication and single sign-on, with secrets in the OS keyring.
+- **Sign-in:** several servers, two-factor authentication and single sign-on, with secrets in the OS keyring and an optional app password.
 
 <table>
 <tr>

@@ -115,6 +115,7 @@ mcc profile add -n work -s mesh.example.com -u admin   # Asks for the password
 mcc profile add -n sso  -s mesh.example.com --sso
 mcc profile key work                        # Set the server's URL login key, --remove
 mcc profile list | default <name> | rm <name>
+mcc password                                # Protect the saved logins with an app password; --remove, --forget
 mcc config                                  # Print the config file location
 ```
 
@@ -186,6 +187,20 @@ SSH, RDP, VNC and HTTP(S) use the alternate port set on the device in the web UI
 ## Sign-in and credentials
 
 Profiles store the server URL and username in `~/.config/mcc/meshcentral-client.json`. Passwords, 2FA cookies, SSO tokens and login keys go to the OS keyring: Secret Service on Linux, Keychain on macOS, Credential Manager on Windows. The desktop app and CLI share both.
+
+### App password
+
+The keyring opens with your system login, so anyone using your unlocked session can connect with the saved logins. An app password, off by default, protects them: **Settings**, **Security** in the app, or `mcc password`. It encrypts the saved logins in the keyring with AES-256, under a key made from the password with Argon2id. The app asks for it once, when it opens, and `mcc` each time it logs in.
+
+- `mcc` asks on the terminal, also as a `ProxyCommand`. Without a terminal, as in cron jobs and some editors' SSH connections, it can't ask and the login fails.
+- Any password works, but guessing it is the only practical way in, so the app and `mcc` rate its strength. Four or more random words are strong and easy to remember. Avoid names, dates, keyboard patterns and passwords you use elsewhere.
+- The password can't be recovered. **Forgot password** in the app, or `mcc password --forget`, deletes the saved logins and keeps the profiles; then enter their passwords again by editing them in the app, or with `mcc profile rm` and `add`.
+- Update the app and `mcc` together before setting one, older versions can't read the encrypted logins and send them to the server as they are, a failed login.
+- Setting or changing it doesn't reach copies made earlier, such as backups of the keyring. If one may have leaked, change the server passwords too.
+- Profile names, servers and usernames aren't encrypted.
+- Someone who can delete keyring entries can delete all of them, and the app then looks like one that never had a password. If it asks for logins you had saved, check **Settings**, **Security** before entering them.
+- The app stays unlocked until you quit it.
+- It doesn't protect against malware running as your user while the app is unlocked.
 
 A saved password only goes to the server and user it was saved for: changing either in a profile asks for the password again. **Skip TLS verify** applies to the picked profile and is off again for the next.
 

@@ -330,6 +330,7 @@ type settingsPage struct {
 
 	connectOnStart *qt.QCheckBox
 	links, cli     *systemRow // nil where there's nothing to set up
+	lock           *lockRow
 }
 
 var settingsTab *settingsPage
@@ -450,6 +451,9 @@ func (sp *settingsPage) build() {
 	connectStart.OnToggled(func(on bool) { setPref("connectOnStart", map[bool]string{true: "1", false: ""}[on]) })
 	section("Startup").AddRowWithWidget(connectStart.QWidget)
 	sp.connectOnStart = connectStart
+
+	sp.lock = sp.newLockRow()
+	section("Security").AddRow3("App password", sp.lock.w)
 
 	sp.links, sp.cli = sp.linksRow(), sp.cliRow()
 	if sp.links != nil || sp.cli != nil {

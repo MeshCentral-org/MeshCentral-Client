@@ -132,6 +132,22 @@ func TestScreenshot(t *testing.T) {
 		openSettings()
 		settle()
 		save(t, win.QWidget, filepath.Join(dir, variant+"-settings.png"))
+		settingsTab.lock.change()
+		if w, _ := visibleForm(t, "Set app password"); w != nil {
+			e := formEdits(w)
+			e[0].SetText("Password123!")
+			e[0].Actions()[0].Trigger() // shown
+			e[1].SetText("Password123!")
+		}
+		saveDialog(t, filepath.Join(dir, variant+"-app-password.png"))
+		config.SetAppPassword("", "correct horse")
+		settingsTab.lock.refresh()
+		settle()
+		save(t, win.QWidget, filepath.Join(dir, variant+"-settings-locked.png"))
+		config.LockAgain()
+		whenUnlocked(func() {}, nil)
+		saveDialog(t, filepath.Join(dir, variant+"-unlock.png"))
+		config.ForgetLogins()
 		settingsTab.editPreset(1)
 		saveDialog(t, filepath.Join(dir, variant+"-preset-link.png"))
 		settingsTab.editPreset(2)

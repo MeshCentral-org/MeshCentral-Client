@@ -97,6 +97,10 @@ func listenLinks() {
 // answers the SSO dialog, or logs the server's SSO profile in, offering to
 // add one if no profile is for the server.
 func handleRouterLink(link string) {
+	if lockDialog != nil {
+		lockedLink = link
+		return
+	}
 	l, err := meshcentral.ParseRouterLink(link)
 	if err != nil {
 		showError(err)

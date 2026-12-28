@@ -67,7 +67,10 @@ func StartSocketAs(p config.Profile) error {
 		return fmt.Errorf("there is no saved password for profile %s", p.Name)
 	}
 	if p.SSO {
-		p.Username, p.Password, _ = p.GetLoginToken()
+		var err error
+		if p.Username, p.Password, err = p.GetLoginToken(); errors.Is(err, config.ErrLocked) || errors.Is(err, config.ErrLockMissing) {
+			return err
+		}
 		if p.Username == "" {
 			if err := promptSSO(p.Server); err != nil {
 				return err
@@ -582,6 +585,20 @@ func openConsole() (*os.File, error) {
 		return os.OpenFile("CONIN$", os.O_RDWR, 0)
 	}
 	return os.OpenFile("/dev/tty", os.O_RDWR, 0)
+}
+
+// ReadConsoleSecret asks for a secret on the terminal itself, stdin and stdout
+// can be an SSH stream or a pipe. The prompt goes to stderr.
+func ReadConsoleSecret(prompt string) (string, error) {
+	console, err := openConsole()
+	if err != nil {
+		return "", err
+	}
+	defer console.Close()
+	fmt.Fprint(os.Stderr, prompt)
+	b, err := term.ReadPassword(int(console.Fd()))
+	fmt.Fprintln(os.Stderr)
+	return string(b), err
 }
 
 func promptForToken(email2fa, sms2fa, emailSent bool) (string, bool) {

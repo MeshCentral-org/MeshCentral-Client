@@ -43,37 +43,37 @@ func (p *Profile) account(kind string) string {
 
 // GetPassword retrieves password from system keyring
 func (p *Profile) GetPassword() (string, error) {
-	return keyring.Get(keyringService, p.account(""))
+	return getSecret(p.account(""))
 }
 
 // SetPassword stores password in system keyring
 func (p *Profile) SetPassword(password string) error {
-	return keyring.Set(keyringService, p.account(""), password)
+	return setSecret(p.account(""), password)
 }
 
 // DeletePassword removes password from system keyring
 func (p *Profile) DeletePassword() error {
-	return keyring.Delete(keyringService, p.account(""))
+	return deleteSecret(p.account(""))
 }
 
 // The 2FA cookie is MeshCentral's "remember this device" cookie, kept in the
 // keyring next to the password so later logins skip the token prompt.
 func (p *Profile) GetTwoFactorCookie() (string, error) {
-	return keyring.Get(keyringService, p.account("/2fa"))
+	return getSecret(p.account("/2fa"))
 }
 
 func (p *Profile) SetTwoFactorCookie(cookie string) error {
-	return keyring.Set(keyringService, p.account("/2fa"), cookie)
+	return setSecret(p.account("/2fa"), cookie)
 }
 
 func (p *Profile) DeleteTwoFactorCookie() error {
-	return keyring.Delete(keyringService, p.account("/2fa"))
+	return deleteSecret(p.account("/2fa"))
 }
 
 // SSO profiles log in with a MeshCentral login token minted from a browser
 // session, stored as "<token user> <token password>" (neither has spaces).
 func (p *Profile) GetLoginToken() (user, pass string, err error) {
-	t, err := keyring.Get(keyringService, p.account("/sso"))
+	t, err := getSecret(p.account("/sso"))
 	if err != nil {
 		return "", "", err
 	}
@@ -82,19 +82,19 @@ func (p *Profile) GetLoginToken() (user, pass string, err error) {
 }
 
 func (p *Profile) SetLoginToken(user, pass string) error {
-	return keyring.Set(keyringService, p.account("/sso"), user+" "+pass)
+	return setSecret(p.account("/sso"), user+" "+pass)
 }
 
 func (p *Profile) DeleteLoginToken() error {
-	return keyring.Delete(keyringService, p.account("/sso"))
+	return deleteSecret(p.account("/sso"))
 }
 
 // SetLoginKey stores the server's URL login key, "" removes it.
 func (p *Profile) SetLoginKey(key string) error {
 	if key != "" {
-		return keyring.Set(keyringService, p.account("/key"), key)
+		return setSecret(p.account("/key"), key)
 	}
-	if err := keyring.Delete(keyringService, p.account("/key")); !errors.Is(err, keyring.ErrNotFound) {
+	if err := deleteSecret(p.account("/key")); !errors.Is(err, keyring.ErrNotFound) {
 		return err
 	}
 	return nil
@@ -106,7 +106,7 @@ func (p *Profile) loadSecrets() {
 		kind string
 		to   *string
 	}{{"", &p.Password}, {"/key", &p.LoginKey}} {
-		if v, err := keyring.Get(keyringService, p.account(s.kind)); err == nil {
+		if v, err := getSecret(p.account(s.kind)); err == nil {
 			*s.to = v
 		} else if !errors.Is(err, keyring.ErrNotFound) {
 			p.SecretsErr = err
@@ -118,9 +118,10 @@ func (p *Profile) loadSecrets() {
 // name alone.
 const keyringVersion = 2
 
-// entryName matches profile names that read as a current entry's, see account. Migrating those would hand another profile's secrets to the
+// entryName matches profile names that read as a current entry's, see account
+// and lockAccount. Migrating those would hand another profile's secrets to the
 // server the config file gives this one.
-var entryName = regexp.MustCompile(` \(.*@.*\)`)
+var entryName = regexp.MustCompile(`^/| \(.*@.*\)`)
 
 // migrateKeyring moves the secrets kept by profile name alone to their
 // profile's user and server, once. Only for the default config file, the
@@ -137,18 +138,18 @@ func migrateKeyring() {
 			continue
 		}
 		for _, kind := range []string{"", "/2fa", "/sso"} {
-			v, err := keyring.Get(keyringService, p.Name+kind)
-			if errors.Is(err, keyring.ErrNotFound) {
+			v, err := getSecret(p.Name + kind)
+			if errors.Is(err, keyring.ErrNotFound) || errors.Is(err, ErrDamaged) {
 				continue
 			} else if err != nil {
 				return // the keyring is locked or missing, try again next time
 			}
-			if _, err := keyring.Get(keyringService, p.account(kind)); errors.Is(err, keyring.ErrNotFound) {
-				if keyring.Set(keyringService, p.account(kind), v) != nil {
+			if _, err := getSecret(p.account(kind)); errors.Is(err, keyring.ErrNotFound) {
+				if setSecret(p.account(kind), v) != nil {
 					return
 				}
 			}
-			keyring.Delete(keyringService, p.Name+kind)
+			deleteSecret(p.Name + kind)
 		}
 	}
 	viper.Set("keyring", keyringVersion)
@@ -257,6 +258,9 @@ func UpdateProfile(oldName string, p Profile, password string, isDefault bool) e
 	if i < 0 {
 		return &ProfileNotFoundError{oldName}
 	}
+	if Locked() {
+		return ErrLocked
+	}
 	old := profiles[i]
 	moved := p.account("") != old.account("") // kept under another keyring entry
 	sameAccount := p.Server == old.Server && p.Username == old.Username
@@ -273,12 +277,12 @@ func UpdateProfile(oldName string, p Profile, password string, isDefault bool) e
 			if kind == "/key" || kind == "" && password != "" || kind != "" && p.SSO != old.SSO {
 				continue
 			}
-			v, err := keyring.Get(keyringService, old.account(kind))
-			if errors.Is(err, keyring.ErrNotFound) {
+			v, err := getSecret(old.account(kind))
+			if errors.Is(err, keyring.ErrNotFound) || kind != "" && errors.Is(err, ErrDamaged) { // logging in makes new ones
 				continue
 			}
 			if err == nil {
-				err = keyring.Set(keyringService, p.account(kind), v)
+				err = setSecret(p.account(kind), v)
 			}
 			if err != nil {
 				return fmt.Errorf("unable to move the saved login: %w", err)
@@ -319,7 +323,7 @@ func UpdateProfile(oldName string, p Profile, password string, isDefault bool) e
 func (p *Profile) deleteSecrets(kinds ...string) error {
 	var errs []error
 	for _, kind := range kinds {
-		if err := keyring.Delete(keyringService, p.account(kind)); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		if err := deleteSecret(p.account(kind)); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 			errs = append(errs, err)
 		}
 	}
