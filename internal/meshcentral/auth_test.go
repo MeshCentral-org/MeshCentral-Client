@@ -365,7 +365,24 @@ func TestParseRouterLink(t *testing.T) {
 	if u := webURL("mesh.example.com:8443/tenant", "abc123").String(); u != "https://mesh.example.com:8443/tenant/?key=abc123" {
 		t.Errorf("webURL = %s", u)
 	}
-	if !SameServer("Mesh.example.com:443/", "mesh.example.com") || SameServer("mesh.example.com/a", "mesh.example.com") {
-		t.Error("SameServer")
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{
+		{"Mesh.example.com:443/", "mesh.example.com", true},
+		{"mesh.example.com/a", "mesh.example.com", false},
+		{"localhost", "127.0.0.1", true},
+		{"Localhost:443/", "[::1]", true},
+		{"localhost:8443/a", "127.0.0.1:8443/a", true},
+		{"[::1]:8443", "127.0.0.1:8443", true},
+		{"localhost:8443", "127.0.0.1", false},
+		{"localhost/a", "127.0.0.1", false},
+		{"localhost", "192.0.2.1", false},
+		{"localhost", "localhost.example.com", false},
+		{"localhost", "127.0.0.1.example.com", false},
+	} {
+		if SameServer(tc.a, tc.b) != tc.same {
+			t.Errorf("SameServer(%q, %q) = %v", tc.a, tc.b, !tc.same)
+		}
 	}
 }

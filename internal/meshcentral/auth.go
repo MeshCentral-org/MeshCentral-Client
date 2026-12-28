@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -662,12 +663,22 @@ func webURL(server, key string) *url.URL {
 }
 
 // SameServer reports whether two profile server strings name the same host,
-// ignoring case, the default port and a trailing slash.
+// ignoring case, the default port and a trailing slash. localhost and the
+// loopback addresses are one host, a server's Router links may name another
+// of them than the profile.
 func SameServer(a, b string) bool {
 	norm := func(s string) string {
 		s = strings.TrimSuffix(strings.ToLower(s), "/")
 		host, path, _ := strings.Cut(s, "/")
-		return strings.TrimSuffix(host, ":443") + "/" + path
+		host = strings.TrimSuffix(host, ":443")
+		name, port, err := net.SplitHostPort(host)
+		if err != nil { // no port
+			name, port = strings.Trim(host, "[]"), ""
+		}
+		if name == "localhost" || net.ParseIP(name).IsLoopback() {
+			host = "localhost:" + port
+		}
+		return host + "/" + path
 	}
 	return norm(a) == norm(b)
 }
