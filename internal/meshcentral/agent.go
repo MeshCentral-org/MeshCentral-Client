@@ -316,7 +316,7 @@ func (a AgentInstall) LinuxCommand(uninstall bool) string {
 }
 
 // withoutURL drops the URL net/http and net/url put in their errors, it may
-// hold the login key.
+// hold the login key or the session's cookie.
 func withoutURL(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
@@ -336,6 +336,12 @@ func (a AgentInstall) OpenAgentFile(ctx context.Context, f AgentFile) (body io.R
 		Proxy:                 http.ProxyFromEnvironment,
 		TLSClientConfig:       &tls.Config{InsecureSkipVerify: settings.Insecure},
 		ResponseHeaderTimeout: agentDownloadTimeout,
+	}, CheckRedirect: func(to *http.Request, via []*http.Request) error {
+		// The Referer has the login key.
+		if to.URL.Scheme != "https" || !strings.EqualFold(to.URL.Host, via[0].URL.Host) || len(via) >= 10 {
+			return errors.New("the server redirects the download to another address")
+		}
+		return nil
 	}}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -384,7 +384,8 @@ func pumpBidirectional(wsConn *websocket.Conn, src io.Reader, dst io.Writer, rec
 // the failure instead of hanging forever.
 func StartProxyRouter(r *Route) {
 	if settings.debug {
-		fmt.Fprintf(os.Stderr, "Proxy connecting to: %s\n", r.tunnelURL())
+		// Not the URL, it has the session's cookie.
+		fmt.Fprintf(os.Stderr, "Proxy connecting to port %d of %s\n", r.RemotePort, r.NodeID)
 	}
 
 	wsConn, err := dialWithRetry(r.tunnelURL(), os.Stderr)

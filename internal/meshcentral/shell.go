@@ -50,7 +50,7 @@ func dialTunnel(nodeID string, p int) (*websocket.Conn, error) {
 	wsUrl, err := url.Parse(fmt.Sprintf("%s?browser=1&p=%d&nodeid=%s&id=%s&auth=%s",
 		settings.ServerURL, p, nodeID, id, settings.ACookie))
 	if err != nil {
-		return nil, err
+		return nil, withoutURL(err)
 	}
 
 	dialer := websocket.Dialer{

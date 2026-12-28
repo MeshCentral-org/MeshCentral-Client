@@ -212,6 +212,9 @@ func TestSSHProxy(t *testing.T) {
 			if tc.stderr == "" && stderr.Len() != 0 || tc.stderr != "" && !strings.Contains(stderr.String(), tc.stderr) {
 				t.Errorf("stderr = %q, want diagnostic %q", stderr.String(), tc.stderr)
 			}
+			if strings.Contains(stderr.String(), "auth=") {
+				t.Errorf("stderr has the session's cookie: %q", stderr.String())
+			}
 			if got, err := os.ReadFile(configPath); err != nil || !bytes.Equal(got, configData) {
 				t.Errorf("temporary profile selection changed the config: %s, %v", got, err)
 			}

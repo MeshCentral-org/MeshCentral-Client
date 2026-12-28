@@ -385,6 +385,11 @@ func onServerWebSocket(conn *websocket.Conn, dial func() (*websocket.Conn, error
 			handleServerInfoCommand(command)
 			send([]byte(`{"action":"authcookie"}`))
 		case "authcookie":
+			if c, _ := command["cookie"].(string); c == "" {
+				continue
+			} else if _, ok := command["rcookie"].(string); !ok {
+				continue
+			}
 			// Clear the login deadline before releasing StartSocketAs.
 			conn.SetReadDeadline(time.Time{})
 			handleAuthCookieCommand(command)

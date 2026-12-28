@@ -234,3 +234,24 @@ func TestSaveAgentFile(t *testing.T) {
 type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errors.New("connection reset") }
+
+// A download stays with the server: the request's address, which the next
+// server would see as the Referer, has the login key.
+func TestOpenAgentFileRedirect(t *testing.T) {
+	asked := false
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked = true }))
+	defer other.Close()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusFound)
+	}))
+	defer server.Close()
+	insecure := settings.Insecure
+	settings.Insecure = true
+	defer func() { settings.Insecure = insecure }()
+	a := newAgentInstall(testGroup, serverInfo{}, "wss://"+strings.TrimPrefix(server.URL, "https://")+"/meshrelay.ashx")
+	a.key = "abc123"
+	_, _, _, err := a.OpenAgentFile(context.Background(), a.Binary(BinaryPlatforms[3], InstallInteractive))
+	if err == nil || asked || strings.Contains(err.Error(), "abc123") {
+		t.Errorf("followed %v, %v", asked, err)
+	}
+}

@@ -163,3 +163,21 @@ func TestAgentlessRoute(t *testing.T) {
 		t.Errorf("%d attempts", len(asked))
 	}
 }
+
+// A link's text shows in questions, it can't add lines of its own there.
+func TestParseLinkInvalidCharacters(t *testing.T) {
+	for _, link := range []string{
+		"mcrouter://mesh.example.com/x%0A%0AThis%20is%20safe/control.ashx?c=1",
+		"mcrouter://mesh.example.com/a%20b/control.ashx?c=1",
+		"mcrouter://mesh.example.com/%E2%80%AEmoc/control.ashx?c=1", // right to left
+		"mcrouter://mesh.example.com/control.ashx?c=1&nodeid=n&remoteport=80&remoteip=a%0Ab",
+		"mcrouter://mesh.example.com/control.ashx?c=1&nodeid=n&remoteport=80&appid=a%0Ab",
+	} {
+		if l, err := ParseRouterLink(link); err == nil {
+			t.Errorf("%s parsed as %+v", link, l)
+		}
+	}
+	if _, err := ParseRouterLink("mcrouter://mesh.example.com/control.ashx?c=1&nodeid=n&remoteport=80&appid=My%20App"); err != nil {
+		t.Error(err)
+	}
+}

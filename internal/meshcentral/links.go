@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // RouterLink is a mcrouter:// link of the web UI: a login to its server and,
@@ -40,6 +41,12 @@ func ParseRouterLink(link string) (RouterLink, error) {
 		Server: u.Host + strings.TrimSuffix(strings.TrimSuffix(u.Path, "control.ashx"), "/"),
 		Cookie: q.Get("c"), Key: q.Get("key"),
 		NodeID: q.Get("nodeid"),
+	}
+	// These show in questions to the user, where any page could have written
+	// lines of its own.
+	if strings.ContainsFunc(l.Server+q.Get("remoteip")+q.Get("appid"), func(r rune) bool { return !unicode.IsGraphic(r) || unicode.IsSpace(r) && r != ' ' }) ||
+		strings.Contains(l.Server, " ") {
+		return RouterLink{}, errors.New("not a MeshCentral Router link (it has invalid characters)")
 	}
 	if l.NodeID == "" {
 		return l, nil

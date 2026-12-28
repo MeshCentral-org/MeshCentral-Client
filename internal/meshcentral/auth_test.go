@@ -70,6 +70,10 @@ func TestLoginClearsReadDeadline(t *testing.T) {
 			return
 		}
 		defer ws.Close()
+		ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"authcookie"}`)) // not one, passed over
+		ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"authcookie","cookie":"","rcookie":"r"}`))
+		ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"authcookie","cookie":"","rcookie":"r"}`))
+		ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"authcookie","cookie":"a","rcookie":1}`))
 		ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"authcookie","cookie":"a","rcookie":"r"}`))
 		// Keep the authenticated socket idle beyond its original login deadline.
 		select {
