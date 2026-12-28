@@ -239,6 +239,6 @@ make release      # CLI binaries and Linux, Windows, macOS packages, built in Po
 
 ## License
 
-MIT; see [LICENSE](LICENSE). Started as a fork of [SoarinFerret/mcc](https://github.com/SoarinFerret/mcc). Maintained by [Alex Paval](https://github.com/lexpaval).
+Apache License 2.0; see [LICENSE](LICENSE). Started as a fork of [SoarinFerret/mcc](https://github.com/SoarinFerret/mcc). The project was under the MIT license up to v1.16.0, and the parts written by others until then stay under it; see [LICENSE-MIT](LICENSE-MIT).
 
 Icons from [Font Awesome Free](https://fontawesome.com) by Fonticons, Inc., licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [app icon](docs/icon) is a redrawing of MeshCentral's own, two servers with a globe on a cloud. Its servers and globe are Font Awesome's too, combined and recolored; the name in its logo is set in [Montserrat](https://github.com/JulietaUla/Montserrat) (OFL 1.1).

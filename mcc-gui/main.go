@@ -2383,7 +2383,7 @@ func showAbout() {
 	}
 	link := qt.NewQLabel3(fmt.Sprintf(`<a href="%s">GitHub</a> · <a href="%s">Release notes</a> · <a href="%s/issues">Report an issue</a>`, repo, notes, repo))
 	link.SetOpenExternalLinks(true)
-	credits := qt.NewQLabel3("MIT License. Icons by Font Awesome Free (CC BY 4.0), UI by Qt (LGPLv3) through miqt (MIT).")
+	credits := qt.NewQLabel3("Apache License 2.0, parts under MIT. Icons by Font Awesome Free (CC BY 4.0), UI by Qt (LGPLv3) through miqt (MIT).")
 	credits.SetForegroundRole(qt.QPalette__PlaceholderText)
 	for _, w := range []*qt.QWidget{desc.QWidget, link.QWidget, credits.QWidget} {
 		v.AddWidget(w)

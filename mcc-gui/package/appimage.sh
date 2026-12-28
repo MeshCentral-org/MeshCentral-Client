@@ -13,7 +13,7 @@ install -Dm755 "$bin" "$app/usr/bin/mcc-gui"
 # Static, Settings copies it to ~/.local/bin.
 install -Dm755 "$cli" "$app/usr/bin/mcc"
 install -Dm644 mcc-gui/Icon.png "$app/$id.png"
-install -Dm644 LICENSE "$app/usr/share/doc/mcc-gui/copyright"
+install -Dm644 -t "$app/usr/share/doc/mcc-gui" LICENSE LICENSE-MIT
 cat > "$app/$id.desktop" <<-EOF
 	[Desktop Entry]
 	Type=Application

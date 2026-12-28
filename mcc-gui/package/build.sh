@@ -61,21 +61,30 @@ windows)
 	if [ "$package" = package ]; then
 		cp "$exe" "$work/mcc-gui.exe"
 		CGO_ENABLED=0 go build -trimpath -ldflags "$cliflags" -o "$work/mcc.exe" .
+		cp LICENSE "$work/LICENSE.txt"
+		cp LICENSE-MIT "$work/LICENSE-MIT.txt"
 		rm -f "${exe%.exe}.zip"
-		(cd "$work" && zip -q "/src/${exe%.exe}.zip" mcc-gui.exe mcc.exe)
+		(cd "$work" && zip -q "/src/${exe%.exe}.zip" mcc-gui.exe mcc.exe LICENSE.txt LICENSE-MIT.txt)
 		# wixl 0.106 has no arm64 target. The x86 package type installs
 		# natively on Windows on ARM, and this one only writes HKCU and
 		# %LOCALAPPDATA%, which aren't redirected for it.
 		msiarch=x64
 		[ "$arch" = arm64 ] && msiarch=x86
 		# The license page's text, wixl reads License.rtf from the current
-		# directory. LICENSE is ASCII with one line per paragraph.
+		# directory. Both are ASCII, awk joins LICENSE's wrapped lines into
+		# paragraphs, except for its centered title.
 		{
 			printf '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Tahoma;}}\\f0\\fs16\n'
-			sed -e 's/\\/\\\\/g' -e 's/[{}]/\\&/g' -e 's/$/\\par/' LICENSE
+			{
+				awk '!NF || /^                    / { if (p) print p; p = ""; $1 = $1; print; next }
+					{ $1 = $1; p = p ? p " " $0 : $0 }
+					END { if (p) print p }' LICENSE
+				printf '\nParts of this software are under the MIT license:\n\n'
+				cat LICENSE-MIT
+			} | sed -e 's/\\/\\\\/g' -e 's/[{}]/\\&/g' -e 's/$/\\par/'
 			printf '}\n'
 		} > "$work/License.rtf"
-		(cd "$work" && wixl --ext ui -a "$msiarch" -D Version="$APP_VERSION" -D Exe="$work/mcc-gui.exe" -D Cli="$work/mcc.exe" \
+		(cd "$work" && wixl --ext ui -a "$msiarch" -D Version="$APP_VERSION" -D Exe="$work/mcc-gui.exe" -D Cli="$work/mcc.exe" -D Licenses="$work" \
 			-o "/src/${exe%.exe}.msi" /src/mcc-gui/package/mcc-gui.wxs)
 		rm "$exe"
 	fi
@@ -157,6 +166,7 @@ macos)
 		</dict>
 		</plist>
 	EOF
+	cp LICENSE LICENSE-MIT "$c/Resources/"
 	# install_name_tool voids the signatures, Apple silicon runs nothing unsigned.
 	mv "$app" "$work/$name.app"
 	rcodesign sign "$work/$name.app" > /dev/null
