@@ -65,7 +65,7 @@ func TestSFTPArgs(t *testing.T) {
 	ui(t, func() {
 		setDevices([]meshcentral.Device{{Id: "n", MeshID: "m", Name: "Lab", Pwr: 1}})
 		ar := &activeRoute{route: &meshcentral.Route{NodeID: "n", Target: "fd00::5", BindAddress: "::1", LocalPort: 40000, RemotePort: 22}, app: "scp", user: "pi"}
-		if got := ar.copyText(); got != "sftp -P 40000 -o User=pi -o HostKeyAlias=lab-fd00--5 '[::1]'" {
+		if got := ar.copyText(); got != "sftp -P 40000 -o User=pi -o HostKeyAlias="+meshcentral.HostKeyAlias("n", "fd00::5", 0)+" '[::1]'" {
 			t.Errorf("copy %q", got)
 		}
 		if got := sftpURL(ar).String(); got != "sftp://pi@[::1]:40000/" {
@@ -212,7 +212,7 @@ func TestDeviceLinks(t *testing.T) {
 			t.Errorf("%d routes, saved %q", len(routes), profilePref("pw", "routes"))
 		}
 	})
-	ran("ptyxis", "-l pi -o HostKeyAlias=web-a 127.0.0.1")
+	ran("ptyxis", "-l pi -o HostKeyAlias=mcc-")
 
 	mainthread.Wait(func() {
 		// The link again, by the server's own name, reuses the route and user.
@@ -258,7 +258,7 @@ func TestDeviceLinks(t *testing.T) {
 			t.Errorf("the server's link shows as %q", got)
 		}
 	})
-	ran("ptyxis", "-- sftp -P ")
+	ran("ptyxis", " sh sftp -P ")
 	ran("winbox", "127.0.0.1:")
 
 	mainthread.Wait(func() {

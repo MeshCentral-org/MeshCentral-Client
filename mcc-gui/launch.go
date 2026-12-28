@@ -180,6 +180,7 @@ func openTerminal(args []string) error {
 	}
 	switch runtime.GOOS {
 	case "windows": // a console program started from a GUI gets its own window
+		args = holdWindows(args)
 		return startCommand(exec.Command(args[0], args[1:]...))
 	case "darwin":
 		return startLauncher(exec.Command("osascript", "-e", terminalScript(args), "-e", `tell application "Terminal" to activate`), func(out string, err error) error {
@@ -188,10 +189,39 @@ func openTerminal(args []string) error {
 	}
 	for _, t := range terminals {
 		if _, err := exec.LookPath(t[0]); err == nil {
-			return startCommand(exec.Command(t[0], append(t[1:], args...)...))
+			return startCommand(exec.Command(t[0], append(t[1:], holdUnix(args)...)...))
 		}
 	}
 	return errors.New("No terminal application found on this computer. Install one. The route is running, Copy gives the command.")
+}
+
+// holdHint shows under OpenSSH's error.
+const holdHint = "If the host key has changed and you know why, use Forget SSH host key in the right-click menu of the device or route."
+
+// holdUnix has the terminal stay open when OpenSSH fails, status 255, or
+// nobody could read why, such as a changed host key. macOS's Terminal does.
+func holdUnix(args []string) []string {
+	return append([]string{"sh", "-c", `"$@"; [ $? -ne 255 ] || { printf '\n%s\n%s' '` + holdHint + `' 'Press Enter to close.'; read -r _; }`, "sh"}, args...)
+}
+
+// holdWindows is holdUnix with cmd, which quotes hardly anything reliably: args
+// with more than plain characters run without it.
+func holdWindows(args []string) []string {
+	// By its full path, cmd looks in the current folder first.
+	path, err := exec.LookPath(args[0])
+	if err != nil {
+		return args
+	}
+	line := append([]string{path}, args[1:]...)
+	for _, a := range line {
+		if a == "" || strings.Trim(a, `abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-:=@/\[]`) != "" {
+			return args
+		}
+	}
+	line = append([]string{"cmd", "/d", "/c"}, line...)
+	line = append(line, "&", "if", "errorlevel", "255", "(echo.", "&", "echo")
+	line = append(line, strings.Fields(holdHint)...)
+	return append(line, "&", "pause)")
 }
 
 // terminalScript has macOS's Terminal run args, through the user's shell.

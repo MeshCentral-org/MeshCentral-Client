@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"github.com/lexpaval/mesh-central-client-go/internal/config"
+	"github.com/lexpaval/mesh-central-client-go/internal/meshcentral"
 )
 
 // Run the real command in a subprocess: proxy mode calls os.Exit, and its
@@ -214,5 +216,86 @@ func TestSSHProxy(t *testing.T) {
 				t.Errorf("temporary profile selection changed the config: %s, %v", got, err)
 			}
 		})
+	}
+}
+
+// A changed host key is explained and --new-host-key forgets the old one. The
+// server renaming the device or giving it another port changes nothing about
+// the key's name. With stand-ins for OpenSSH, which would use the user's files.
+func TestSSHHostKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs shell scripts")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\necho \"ssh $@\"\necho '@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @' >&2\nexit 255\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "ssh-keygen"), []byte("#!/bin/sh\necho \"ssh-keygen $@\" >> '"+dir+"/keygen'\n"), 0o755)
+	var node atomic.Value
+	node.Store(`{"_id":"node//test","rname":"a","pwr":1}`)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"serverinfo"}`))
+		for {
+			var m struct{ Action string }
+			if ws.ReadJSON(&m) != nil {
+				return
+			}
+			switch m.Action {
+			case "authcookie":
+				ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"authcookie","cookie":"a","rcookie":"r"}`))
+			case "meshes":
+				ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"meshes","meshes":[]}`))
+			case "nodes":
+				ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"nodes","nodes":{"mesh//test":[`+node.Load().(string)+`]}}`))
+			}
+		}
+	}))
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "https://")
+	configPath := filepath.Join(dir, "config.json")
+	os.WriteFile(configPath, fmt.Appendf(nil, `{"default_profile":"test","profiles":[{"name":"test","server":%q,"username":"test-user"}]}`, host), 0o600)
+	run := func(args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		c := exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestSSHProxyProcess$", "--", "ssh", "-k", "-C", configPath, "-i", "test"}, args...)...)
+		c.Env = append(os.Environ(), "MCC_TEST_SSH_PROXY=1", "MCC_TEST_SSH_SERVER="+host, "PATH="+dir+":"+os.Getenv("PATH"))
+		out, _ := c.CombinedOutput()
+		if ctx.Err() != nil {
+			t.Fatalf("hung: %s", out)
+		}
+		return string(out)
+	}
+	alias := meshcentral.HostKeyAlias("node//test", "", 0)
+	if out := run(); !strings.Contains(out, "StrictHostKeyChecking=accept-new -o HostKeyAlias="+alias+" ") || !strings.Contains(out, "again with --new-host-key") {
+		t.Errorf("ran %s", out)
+	}
+	node.Store(`{"_id":"node//test","rname":"renamed","pwr":1,"sshport":2222}`)
+	if out := run(); !strings.Contains(out, "HostKeyAlias="+alias+" ") || !strings.Contains(out, ":2222 via") {
+		t.Errorf("the server's changes give the key another name: %s", out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "keygen")); len(b) > 0 {
+		t.Errorf("forgotten without --new-host-key: %s", b)
+	}
+	run("--new-host-key")
+	if b, _ := os.ReadFile(filepath.Join(dir, "keygen")); !strings.Contains(string(b), "ssh-keygen -R "+alias+"\n") {
+		t.Errorf("ssh-keygen ran with %q", b)
+	}
+}
+
+// The warning is found however ssh writes it.
+func TestWatcher(t *testing.T) {
+	w := &watcher{want: "HAS CHANGED"}
+	for _, s := range []string{"@ HOST H", "AS CH", "ANGE", "D! @"} {
+		if w.seen {
+			t.Error("found early")
+		}
+		w.Write([]byte(s))
+	}
+	if !w.seen {
+		t.Error("missed")
 	}
 }

@@ -137,3 +137,28 @@ func TestShellLine(t *testing.T) {
 		t.Errorf("script %s", got)
 	}
 }
+
+// The terminal waits when ssh itself fails, not when the session ends with
+// its last command's status, and passes the arguments on as they are.
+func TestHoldOpen(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		for _, status := range []string{"0", "1", "255"} {
+			args := holdUnix([]string{"sh", "-c", `echo "[$1]"; exit ` + status, "sh", `a b;"$c'`})
+			cmd := exec.Command(args[0], args[1:]...)
+			cmd.Stdin = strings.NewReader("\n")
+			out, _ := cmd.CombinedOutput()
+			if !strings.HasPrefix(string(out), `[a b;"$c']`+"\n") || strings.Contains(string(out), "Press Enter") != (status == "255") {
+				t.Errorf("status %s shows %q", status, out)
+			}
+		}
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ssh"), nil, 0o755)
+	t.Setenv("PATH", dir)
+	if got := holdWindows([]string{"ssh", "-l", "a&calc", "127.0.0.1"}); got[0] != "ssh" {
+		t.Errorf("cmd would run %q", got)
+	}
+	if got := strings.Join(holdWindows([]string{"ssh", "-l", "pi", "127.0.0.1"}), " "); runtime.GOOS != "windows" && !strings.HasPrefix(got, "cmd /d /c "+filepath.Join(dir, "ssh")+" -l pi 127.0.0.1 & if errorlevel 255 (echo. & echo ") {
+		t.Errorf("Windows runs %q", got)
+	}
+}

@@ -137,19 +137,19 @@ func TestMoreMenu(t *testing.T) {
 			}
 			return ts
 		}
-		never := []string{"Open", "Notes…", "Power", "Copy node ID", "Copy SSH config…"}
+		never := []string{"Open", "Notes…", "Power", "Copy node ID", "Copy SSH config…", "Forget SSH host key…"}
 		if got := texts(); !slices.Equal(got, never) {
 			t.Errorf("with the whole bar showing, %v", got)
 		}
 		barActs["route"].SetVisible(false)
 		barActs["consent"].SetVisible(false)
-		if got, want := texts(), []string{"User consent", "Open", "Add route…", "Notes…", "Power", "Copy node ID", "Copy SSH config…"}; !slices.Equal(got, want) {
+		if got, want := texts(), []string{"User consent", "Open", "Add route…", "Notes…", "Power", "Copy node ID", "Copy SSH config…", "Forget SSH host key…"}; !slices.Equal(got, want) {
 			t.Errorf("without consent and route, %v, want %v", got, want)
 		}
 		m := qt.NewQMenu2()
 		defer m.Delete()
 		deviceMenu(m, meshcentral.Device{Id: "a", Name: "a", Conn: 1}, nil)
-		if n := len(m.Actions()); n != 13 { // the right-click menu has it all, a separator too
+		if n := len(m.Actions()); n != 14 { // the right-click menu has it all, a separator too
 			t.Errorf("the right-click menu has %d entries", n)
 		}
 	})
@@ -835,7 +835,7 @@ func TestRouteClientAddresses(t *testing.T) {
 			if got := localAddr(r); got != tc.addr {
 				t.Errorf("local address = %q, want %q", got, tc.addr)
 			}
-			wantSSH := "ssh -p 40123 " + tc.host
+			wantSSH := "ssh -p 40123 -o HostKeyAlias=" + meshcentral.HostKeyAlias("address-test", "", 0) + " " + tc.host
 			if got := (&activeRoute{route: r}).copyText(); got != wantSSH {
 				t.Errorf("SSH command = %q, want %q", got, wantSSH)
 			}
@@ -865,7 +865,7 @@ func TestSSHOpen(t *testing.T) {
 		setDevices([]meshcentral.Device{{Id: "node//1", MeshID: "m", Name: "Lab-Bench_1", Pwr: 1}})
 	})
 	r := &meshcentral.Route{NodeID: "node//1", LocalPort: 40123, RemotePort: 22}
-	want := "ssh -p 40123 -l root -o HostKeyAlias=lab-bench-1 127.0.0.1"
+	want := "ssh -p 40123 -l root -o HostKeyAlias=" + meshcentral.HostKeyAlias("node//1", "", 0) + " 127.0.0.1"
 	if got := (&activeRoute{route: r, user: "root"}).copyText(); got != want {
 		t.Fatalf("copy %q, want %q", got, want)
 	}
@@ -887,12 +887,64 @@ func TestSSHOpen(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if string(got) != "-- "+want+"\n" {
+	if !strings.HasPrefix(string(got), "-- sh -c ") || !strings.HasSuffix(string(got), " sh "+want+"\n") {
 		t.Fatalf("terminal got %q", got)
 	}
 	os.Remove(filepath.Join(dir, "ptyxis"))
 	if err := (&activeRoute{route: r, user: "root"}).open(); err == nil || !strings.Contains(err.Error(), "No terminal") {
 		t.Fatalf("without a terminal: %v", err)
+	}
+}
+
+// The host key goes by the device, its name and the server's port for it can
+// change. A port of the user's own and a host behind it have their own.
+func TestRouteKeyAlias(t *testing.T) {
+	ui(t, func() {
+		setDevices([]meshcentral.Device{{Id: "node//1", MeshID: "m", Name: "a", Ports: meshcentral.Ports{SSH: 2222}}, {Id: "node//2", MeshID: "m", Name: "a"}})
+		for _, c := range []struct {
+			node, target string
+			port, want   int
+		}{{"node//1", "", 2222, 0}, {"node//1", "", 22, 22}, {"node//2", "", 22, 0}, {"node//2", "", 2222, 2222}, {"node//1", "192.0.2.1", 22, 0}, {"gone", "", 22, 0}} {
+			if got := routeKeyAlias(&meshcentral.Route{NodeID: c.node, Target: c.target, RemotePort: c.port}); got != meshcentral.HostKeyAlias(c.node, c.target, c.want) {
+				t.Errorf("%+v is kept as %s", c, got)
+			}
+		}
+	})
+}
+
+// The device's menu has ssh-keygen remove its key, after asking.
+func TestForgetHostKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ssh-keygen"), []byte("#!/bin/sh\necho \"$@\" >> \""+dir+"/ran\"\n"), 0o755)
+	t.Setenv("PATH", dir)
+	ran := func() string { b, _ := os.ReadFile(filepath.Join(dir, "ran")); return string(b) }
+	alias := meshcentral.HostKeyAlias("node//1", "", 0)
+	for _, yes := range []bool{false, true} {
+		ui(t, func() {
+			m := qt.NewQMenu2()
+			defer m.Delete()
+			deviceMenu(m, meshcentral.Device{Id: "node//1", MeshID: "m", Name: "a", Conn: 1, Pwr: 1}, nil)
+			for _, a := range m.Actions() {
+				if a.Text() == "Forget SSH host key…" {
+					a.Trigger()
+				}
+			}
+			for _, w := range qt.QApplication_TopLevelWidgets() {
+				if w.WindowTitle() == "Forget SSH host key" && w.IsVisible() {
+					b := qt.QMessageBox__No
+					if yes {
+						b = qt.QMessageBox__Yes
+					}
+					qt.UnsafeNewQMessageBox(w.UnsafePointer()).Button(b).Click()
+				}
+			}
+		})
+		if got := strings.Contains(ran(), "-R "+alias+"\n"); got != yes {
+			t.Errorf("answered %v, ssh-keygen ran with %q", yes, ran())
+		}
 	}
 }
 

@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -43,6 +46,7 @@ for. --save has the server keep it. Ctrl-] ends that session.`,
 		debug, _ := cmd.Flags().GetBool("debug")
 		proxyMode, _ := cmd.Flags().GetBool("proxy")
 		insecure, _ := cmd.Flags().GetBool("insecure")
+		newKey, _ := cmd.Flags().GetBool("new-host-key")
 
 		device := resolveDevice(nodeID, insecure, debug)
 		if device.Local {
@@ -52,6 +56,8 @@ for. --save has the server keep it. Ctrl-] ends that session.`,
 			case proxyMode || target != "":
 				fmt.Fprintln(os.Stderr, "This device has no agent: the server logs in to it itself, so --proxy and @target aren't available.")
 				os.Exit(1)
+			case newKey:
+				fmt.Fprintln(os.Stderr, "This device has no agent: the server logs in to it itself, --new-host-key is ignored.")
 			case cmd.Flags().Changed("port"):
 				fmt.Fprintln(os.Stderr, "This device has no agent: the server uses the SSH port set on the device in the web UI, -p is ignored.")
 			}
@@ -67,6 +73,10 @@ for. --save has the server keep it. Ctrl-] ends that session.`,
 			return
 		}
 
+		aliasPort := 0 // the one the user picked
+		if cmd.Flags().Changed("port") {
+			aliasPort = remoteport
+		}
 		if device.Ports.SSH != 0 && target == "" && !cmd.Flags().Changed("port") {
 			remoteport = device.Ports.SSH
 		}
@@ -85,23 +95,51 @@ for. --save has the server keep it. Ctrl-] ends that session.`,
 				fmt.Println(err)
 				os.Exit(1)
 			}
+			alias := meshcentral.HostKeyAlias(device.Id, target, aliasPort)
+			if newKey {
+				if found, err := meshcentral.ForgetHostKey(alias); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				} else if !found {
+					fmt.Println("No SSH host key was remembered for it.")
+				}
+			}
 			sshPort := route.LocalPort
 			fmt.Printf("SSH into %s:%d via 127.0.0.1:%d\n", target, remoteport, sshPort)
 			sshCmd := exec.Command("ssh", "-o", "ServerAliveInterval=60",
 				"-o", "ServerAliveCountMax=3",
-				"-o", "StrictHostKeyChecking=no",
-				"-o", "UserKnownHostsFile=/dev/null",
+				// The device's key is remembered under its node ID, the
+				// server relays the connection and could answer itself.
+				"-o", "StrictHostKeyChecking=accept-new",
+				"-o", "HostKeyAlias="+alias,
 				fmt.Sprintf("-p%d", sshPort), fmt.Sprintf("%s@127.0.0.1", user),
 			)
 			sshCmd.Stdout = os.Stdout
-			sshCmd.Stderr = os.Stderr
+			changed := &watcher{want: "HOST IDENTIFICATION HAS CHANGED"}
+			sshCmd.Stderr = io.MultiWriter(os.Stderr, changed)
+			sshCmd.WaitDelay = time.Second // a ControlPersist master keeps stderr open
 			sshCmd.Stdin = os.Stdin
 			err := sshCmd.Run()
-			if err != nil {
+			if changed.seen {
+				fmt.Fprintln(os.Stderr, "\nThe SSH host key has changed. That's expected if the device was reinstalled or its SSH keys were replaced.\nOtherwise someone may be intercepting the connection.\nTo accept the new key, run the same command again with --new-host-key.")
+			} else if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 				fmt.Printf("Unable to start SSH client: %v\n", err)
 			}
 		}
 	},
+}
+
+// watcher passes nothing on, it says whether want was written.
+type watcher struct {
+	want, tail string
+	seen       bool
+}
+
+func (w *watcher) Write(p []byte) (int, error) {
+	s := w.tail + string(p)
+	w.seen = w.seen || strings.Contains(s, w.want)
+	w.tail = s[max(0, len(s)-len(w.want)):]
+	return len(p), nil
 }
 
 // promptSSHLogin asks on the terminal for the login the server's SSH client
@@ -163,6 +201,8 @@ func init() {
 	sshCmd.Flags().BoolP("insecure", "k", false, "Skip TLS certificate verification (insecure, for testing only)")
 	sshCmd.Flags().BoolP("debug", "", false, "Enable debug logging")
 	sshCmd.Flags().BoolP("proxy", "", false, "Proxy mode for SSH ProxyCommand")
+	sshCmd.Flags().Bool("new-host-key", false, "Forget the device's old SSH host key and accept its new one, after a reinstall")
+	sshCmd.MarkFlagsMutuallyExclusive("proxy", "new-host-key")
 	sshCmd.Flags().String("key", "", "Device without an agent: log in with this private key file")
 	sshCmd.Flags().Bool("save", false, "Device without an agent: the server keeps the login for your next sessions")
 }

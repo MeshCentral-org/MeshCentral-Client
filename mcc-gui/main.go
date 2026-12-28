@@ -896,6 +896,13 @@ func deviceMenu(m *qt.QMenu, d meshcentral.Device, onBar func(key string) bool) 
 	m.AddSeparator()
 	add("", "copy", "Copy node ID", true, copyNodeID)
 	add("", "file-code", "Copy SSH config…", true, showSSHConfig)
+	add("", "trash-can", "Forget SSH host key…", true, func() {
+		var aliases []string
+		for _, port := range []int{0, 22, d.Ports.SSH} {
+			aliases = append(aliases, meshcentral.HostKeyAlias(d.Id, "", port))
+		}
+		forgetHostKey(deviceName(d), aliases...)
+	})
 }
 
 // moreMenu is the device bar's ⋮ menu: the selected device's right-click
@@ -1334,6 +1341,18 @@ func rebuildRoutes() {
 			rebuildRoutes()
 			saveRoutes()
 			logf("%s: stopped %s", ar.device, localAddr(r))
+		})
+		rr.w.SetContextMenuPolicy(qt.CustomContextMenu)
+		rr.w.OnCustomContextMenuRequested(func(pos *qt.QPoint) {
+			if !asksUser(ar.opener().Open) {
+				return
+			}
+			m := qt.NewQMenu(rr.w)
+			m.SetAttribute(qt.WA_DeleteOnClose)
+			m.AddAction2(icon("trash-can"), "Forget SSH host key…").OnTriggered(func() {
+				forgetHostKey(cmp.Or(r.Target, ar.device), routeKeyAlias(r))
+			})
+			m.Popup(rr.w.MapToGlobalWithQPoint(pos))
 		})
 		routeBox.InsertWidget(i, rr.w)
 		routeRows = append(routeRows, rr)
@@ -2679,19 +2698,38 @@ func sftpArgs(r *meshcentral.Route, user string) []string {
 	return append(append(args, hostKeyArgs(r)...), host)
 }
 
-// hostKeyArgs stores the host key under the device, like with the SSH config
-// snippet, not under 127.0.0.1:port, which later routes to other devices
-// reuse. A host behind the device has its own.
+// hostKeyArgs stores the host key under the device, not under 127.0.0.1:port,
+// which later routes to other devices reuse. A host behind the device has its
+// own. The same as mcc ssh's.
 func hostKeyArgs(r *meshcentral.Route) []string {
-	i, ok := deviceIdx[r.NodeID]
-	if !ok {
-		return nil
+	return []string{"-o", "HostKeyAlias=" + routeKeyAlias(r)}
+}
+
+func routeKeyAlias(r *meshcentral.Route) string {
+	port, usual := r.RemotePort, 22
+	if i, ok := deviceIdx[r.NodeID]; ok && r.Target == "" {
+		usual = cmp.Or(devices[i].Ports.SSH, 22)
 	}
-	alias := sshAlias(devices[i])
-	if r.Target != "" {
-		alias += "-" + aliasSafe(r.Target)
+	if port == usual {
+		port = 0
 	}
-	return []string{"-o", "HostKeyAlias=" + alias}
+	return meshcentral.HostKeyAlias(r.NodeID, r.Target, port)
+}
+
+// forgetHostKey has OpenSSH forget what it remembers under the aliases, name's.
+func forgetHostKey(name string, aliases ...string) {
+	confirm("Forget SSH host key", "Forget the SSH host key of "+name+"? The next connection asks to trust the new one.\n\n"+
+		"Only do this if it was reinstalled or its SSH keys were changed. Otherwise someone may be intercepting the connection.", func() {
+		found, err := meshcentral.ForgetHostKey(aliases...)
+		switch {
+		case err != nil:
+			showError(err)
+		case !found:
+			showInfo("Forget SSH host key", "No SSH host key is remembered for "+name+".")
+		default:
+			logf("%s: SSH host key forgotten", name)
+		}
+	})
 }
 
 // sshUserValid checks an SSH route's user, "" for ssh's default. Copy

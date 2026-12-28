@@ -87,6 +87,7 @@ mcc shell -i <nodeid> --ask                 # The device's user allows access fi
 mcc ssh -i <nodeid>                         # SSH to the device; without an agent, the server's SSH with its saved login
 mcc ssh user@192.0.2.10 -i <nodeid>         # SSH to a host the device can reach
 mcc ssh -i <nodeid> --proxy                 # stdio mode for ProxyCommand
+mcc ssh -i <nodeid> --new-host-key          # The device was reinstalled: forget its old SSH host key
 mcc ssh admin -i <nodeid> --key ~/.ssh/id_ed25519 --save   # No agent: log in with this key, save it on the server
 
 mcc route -L 8080:127.0.0.1:80 -i <nodeid>  # Forward local 8080 to port 80 on the device
@@ -120,6 +121,8 @@ mcc config                                  # Print the config file location
 Omit `-i` to pick the device interactively; the same applies to `-g` and remote paths. Node IDs work with or without the `node//` prefix. Wrap them in single quotes when they contain `$`.
 
 Every command takes `-P` for another profile, `-C` for another config file and `-t` for a 2FA token. Commands that work on a device or group also take `-k` to skip TLS verification (testing only) and `--debug`.
+
+`mcc ssh` and the app's SSH routes remember each device's SSH host key in `~/.ssh/known_hosts`, under the device's ID, and refuse to connect if it changes later. `mcc ssh` accepts the key of a new device without asking, the app asks. After reinstalling a device, run `mcc ssh` once with `--new-host-key`, or use **Forget SSH host key** in the app: right-click the device, or the route for a host behind it.
 
 ### SSH config and VS Code Remote-SSH
 
