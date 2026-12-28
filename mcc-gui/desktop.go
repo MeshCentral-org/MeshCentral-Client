@@ -104,6 +104,7 @@ type desktopTab struct {
 	displays        []int
 	layout          map[int]image.Rectangle // the displays in the screen of all of them
 	screens         []*deskView             // the displays' own windows
+	splitFirst      bool                    // open those once the displays are first known
 	cursor          qt.CursorShape
 	down            map[uint64]sentKey // keys pressed here, released the way they were sent
 	closed          bool
@@ -157,8 +158,13 @@ func openDesktop(d meshcentral.Device, c consent) {
 	dt.notices = agentNotices{device: dt.name, kind: "desktop"}
 	dt.build()
 	desktopTabs = append(desktopTabs, dt)
-	tabs.SetCurrentIndex(tabs.AddTab2(dt.w, icon("display"), dt.title()))
-	dt.view.SetFocus()
+	if open := pref("desktopOpen"); open != "" {
+		dt.windowBtn.SetChecked(true)
+		dt.splitFirst = open == "displays"
+	} else {
+		tabs.SetCurrentIndex(tabs.AddTab2(dt.w, icon("display"), dt.title()))
+		dt.view.SetFocus()
+	}
 	dt.connect()
 	logf("%s: desktop opened%s", dt.name, c.suffix())
 	recordRecent(recentAction{Kind: "desktop", NodeID: d.Id, Device: dt.name, consent: c})
@@ -578,7 +584,8 @@ func (dt *desktopTab) fullscreenTip(on bool) {
 	}
 }
 
-// detach moves the desktop to a window of its own, or back to a tab.
+// detach moves the desktop to a window of its own, or back to a tab. One not
+// in a tab yet opens in its window, the current tab stays.
 func (dt *desktopTab) detach(on bool) {
 	if on == dt.detached {
 		return
@@ -586,8 +593,12 @@ func (dt *desktopTab) detach(on bool) {
 	dt.fullBtn.SetChecked(false)
 	dt.releaseKeys()
 	if on {
-		size := dt.w.Size()
-		tabs.RemoveTab(tabs.IndexOf(dt.w))
+		size := tabs.Size()
+		if i := tabs.IndexOf(dt.w); i >= 0 {
+			size = dt.w.Size()
+			tabs.RemoveTab(i)
+			logf("%s: desktop moved to its own window", dt.name)
+		}
 		dt.detached = true
 		dt.w.SetParent2(nil, qt.Window)
 		dt.w.SetWindowTitle(dt.title())
@@ -596,7 +607,6 @@ func (dt *desktopTab) detach(on bool) {
 		dt.w.Show()
 		dt.w.ActivateWindow()
 		dt.windowBtn.SetToolTip(tip("Back to a tab", "Put the desktop back in the main window"))
-		logf("%s: desktop moved to its own window", dt.name)
 	} else {
 		dt.detached = false
 		tabs.SetCurrentIndex(tabs.AddTab2(dt.w, icon("display"), dt.title()))
@@ -816,6 +826,17 @@ func (dt *desktopTab) setLayout(layout map[int]image.Rectangle) {
 		} else {
 			v.Close()
 		}
+	}
+	dt.autoSplit()
+}
+
+// autoSplit opens a window per display if the desktop is to start that way.
+// Once, when it's live and its displays known, whichever comes last: windows
+// the user closed stay closed.
+func (dt *desktopTab) autoSplit() {
+	if dt.splitFirst && dt.live && dt.layout != nil {
+		dt.splitFirst = false
+		dt.splitBtn.SetChecked(len(dt.layout) > 1)
 	}
 }
 
@@ -1155,6 +1176,7 @@ func (dt *desktopTab) open(session int) {
 			dt.setLive(true)
 			dt.showSize()
 			dt.relayout()
+			dt.autoSplit()
 			go func() {
 				err := s.Err()
 				later(func() {

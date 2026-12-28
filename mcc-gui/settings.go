@@ -28,6 +28,7 @@ var (
 	themes        = []choice{{"", "System", ""}, {"light", "Light", ""}, {"dark", "Dark", ""}}
 	deviceActions = []choice{{"", "Shell", "terminal"}, {"files", "Files", "folder"}, {"desktop", "Desktop", "display"},
 		{"ssh", "SSH in a terminal", "terminal"}, {"details", "Details", "circle-info"}}
+	desktopOpens  = []choice{{"", "A tab", ""}, {"window", "A separate window", ""}, {"displays", "A window per display", ""}}
 	desktopInputs = []choice{{"", "Input on", ""}, {"off", "View only", ""}, {"last", "Input as last left", ""}}
 	windowsShells = []choice{{"", "Command prompt", ""}, {"powershell", "PowerShell", ""}}
 	// No unlimited, a line takes up to several KB and output can be endless.
@@ -430,6 +431,9 @@ func (sp *settingsPage) build() {
 	history := combo("terminalHistory", terminalHistories, applyHistory)
 	history.SetToolTip("How far back each terminal scrolls. Longer histories take more memory as they fill,\n50,000 lines can reach a few hundred MB per terminal. A shorter one drops the oldest lines of open terminals.")
 	devices.AddRow3("Terminal history", history.QWidget)
+	opens := combo("desktopOpen", desktopOpens, nil)
+	opens.SetToolTip("A window per display is for Windows devices with several, besides a window with the toolbar.\nOther devices get a separate window")
+	devices.AddRow3("Open desktops in", opens.QWidget)
 	devices.AddRow3("Start desktops with", combo("desktopInput", desktopInputs, nil).QWidget)
 	updates := qt.NewQCheckBox3("Check for new releases once a day")
 	updates.SetToolTip("Asks GitHub for the latest release and shows a newer one beside the Settings button")

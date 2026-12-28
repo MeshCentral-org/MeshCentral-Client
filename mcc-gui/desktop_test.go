@@ -694,6 +694,93 @@ func TestDesktopWindow(t *testing.T) {
 	})
 }
 
+// With the pref a desktop opens in its window, the current tab stays, and it
+// can still move to a tab.
+func TestDesktopOpensInWindow(t *testing.T) {
+	fakeDesktop(t, &fakeagent.DesktopAgent{Screens: map[int]*image.RGBA{1: fakeagent.DemoScreen(64, 48)}})
+	var dt *desktopTab
+	var tabCount int
+	ui(t, func() {
+		setConnected(true)
+		setDevices([]meshcentral.Device{{Id: "n", MeshID: "m", Group: "G", Name: "dev", Pwr: 1}})
+		setPref("desktopOpen", "window")
+		tabs.SetCurrentWidget(routesTab)
+		tabCount = tabs.Count()
+		openDesktop(devices[0], consent{})
+		dt = desktopTabs[0]
+	})
+	t.Cleanup(func() { mainthread.Wait(func() { dt.close() }) })
+	waitFor(t, "the screen", func() bool { return dt.status.Text() == "64 × 48" })
+	mainthread.Wait(func() {
+		if !dt.w.IsWindow() || !dt.w.IsVisible() || !dt.windowBtn.IsChecked() || dt.w.WindowTitle() != "dev · Desktop" {
+			t.Error("the desktop did not open in its own window")
+		}
+		if tabs.Count() != tabCount || tabs.CurrentWidget().UnsafePointer() != routesTab.UnsafePointer() {
+			t.Error("the tabs changed")
+		}
+		dt.windowBtn.Click()
+		if dt.w.IsWindow() || tabs.CurrentWidget().UnsafePointer() != dt.w.UnsafePointer() {
+			t.Error("the desktop did not move to a tab")
+		}
+		dt.windowBtn.Click()
+		dt.w.Close()
+		if !dt.closed || len(desktopTabs) != 0 || tabs.Count() != tabCount {
+			t.Error("closing the window did not close the desktop")
+		}
+	})
+}
+
+// With the pref a desktop opens a window per display once it knows them, and
+// not again after they're turned off. A device with one display gets one window.
+func TestDesktopOpensPerDisplay(t *testing.T) {
+	one := map[int]*image.RGBA{1: fakeagent.DemoScreen(64, 48)}
+	two := map[int]*image.RGBA{1: fakeagent.DemoScreen(64, 48), 2: fakeagent.DemoScreen(32, 24)}
+	for _, c := range []struct {
+		name    string
+		agent   *fakeagent.DesktopAgent
+		size    string
+		windows int
+	}{
+		{"two", &fakeagent.DesktopAgent{Screens: two, Positions: map[int]image.Point{1: {0, 0}, 2: {64, 0}}}, "96 × 48", 2},
+		{"one", &fakeagent.DesktopAgent{Screens: one, Positions: map[int]image.Point{1: {0, 0}}}, "64 × 48", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fakeDesktop(t, c.agent)
+			var dt *desktopTab
+			ui(t, func() {
+				setConnected(true)
+				setDevices([]meshcentral.Device{{Id: "n", MeshID: "m", Group: "G", Name: "dev", Pwr: 1}})
+				setPref("desktopOpen", "displays")
+				openDesktop(devices[0], consent{})
+				dt = desktopTabs[0]
+			})
+			t.Cleanup(func() { mainthread.Wait(func() { dt.close() }) })
+			// The size of all displays: they were asked for, not just windowed.
+			waitFor(t, "the displays", func() bool { return !dt.splitFirst && dt.status.Text() == c.size })
+			mainthread.Wait(func() {
+				if len(dt.screens) != c.windows || !dt.detached {
+					t.Errorf("%d display windows, detached %v", len(dt.screens), dt.detached)
+				}
+				// The buttons still change it, for this desktop only.
+				dt.windowBtn.Click()
+				if dt.detached || tabs.CurrentWidget().UnsafePointer() != dt.w.UnsafePointer() || len(dt.screens) != c.windows {
+					t.Errorf("back to a tab: detached %v, %d display windows", dt.detached, len(dt.screens))
+				}
+				if c.windows > 0 {
+					dt.splitBtn.Click()
+				}
+				if dt.screens != nil || dt.view.overview() || !dt.fullBtn.IsEnabled() || pref("desktopOpen") != "displays" {
+					t.Errorf("%d display windows after turning them off, pref %q", len(dt.screens), pref("desktopOpen"))
+				}
+				dt.setLayout(map[int]image.Rectangle{1: image.Rect(0, 0, 64, 48), 2: image.Rect(64, 0, 96, 24)})
+				if len(dt.screens) != 0 {
+					t.Error("the display windows opened by themselves again")
+				}
+			})
+		})
+	}
+}
+
 func TestDesktopDisplayWindows(t *testing.T) {
 	// Display 2 is left of display 1, so its window comes first.
 	second := image.NewRGBA(image.Rect(0, 0, 32, 24))
