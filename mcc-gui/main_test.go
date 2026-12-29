@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	qt "github.com/mappu/miqt/qt6"
 	"github.com/mappu/miqt/qt6/mainthread"
 	"github.com/spf13/viper"
@@ -137,19 +140,19 @@ func TestMoreMenu(t *testing.T) {
 			}
 			return ts
 		}
-		never := []string{"Open", "Notes…", "Power", "Copy node ID", "Copy SSH config…", "Forget SSH host key…"}
+		never := []string{"Open", "Rename…", "Notes…", "Power", "Copy node ID", "Copy SSH config…", "Forget SSH host key…"}
 		if got := texts(); !slices.Equal(got, never) {
 			t.Errorf("with the whole bar showing, %v", got)
 		}
 		barActs["route"].SetVisible(false)
 		barActs["consent"].SetVisible(false)
-		if got, want := texts(), []string{"User consent", "Open", "Add route…", "Notes…", "Power", "Copy node ID", "Copy SSH config…", "Forget SSH host key…"}; !slices.Equal(got, want) {
+		if got, want := texts(), []string{"User consent", "Open", "Add route…", "Rename…", "Notes…", "Power", "Copy node ID", "Copy SSH config…", "Forget SSH host key…"}; !slices.Equal(got, want) {
 			t.Errorf("without consent and route, %v, want %v", got, want)
 		}
 		m := qt.NewQMenu2()
 		defer m.Delete()
 		deviceMenu(m, meshcentral.Device{Id: "a", Name: "a", Conn: 1}, nil)
-		if n := len(m.Actions()); n != 14 { // the right-click menu has it all, a separator too
+		if n := len(m.Actions()); n != 15 { // the right-click menu has it all, a separator too
 			t.Errorf("the right-click menu has %d entries", n)
 		}
 	})
@@ -1612,6 +1615,134 @@ func TestSkipVerifyPerProfile(t *testing.T) {
 		profileSel.SetCurrentIndex(1)
 		if insecureChk.IsChecked() {
 			t.Error("still ticked for another server")
+		}
+	})
+}
+
+// F2 renames the selected device on the server, the list follows the event.
+// A refusal shows, and groups that name devices after their hostname say so.
+func TestRenameDevice(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		send := func(s string) { ws.WriteMessage(websocket.TextMessage, []byte(s)) }
+		send(`{"action":"authcookie","cookie":"c","rcookie":"r"}`)
+		for {
+			var req struct{ Action, NodeID, Name, ResponseID string }
+			if ws.ReadJSON(&req) != nil {
+				return
+			}
+			switch req.Action {
+			case "meshes":
+				send(`{"action":"meshes","meshes":[{"_id":"mesh//m","name":"Lab","mtype":2},{"_id":"mesh//s","name":"Synced","mtype":2,"flags":2},{"_id":"mesh//o","name":"Loose","mtype":2,"flags":18}]}`)
+			case "nodes":
+				send(`{"action":"nodes","nodes":{"mesh//m":[{"_id":"node//a","name":"alpha","rname":"host-a","pwr":1,"conn":1},{"_id":"node//ro","name":"locked","pwr":1,"conn":1}],
+					"mesh//s":[{"_id":"node//s","name":"synced","pwr":1,"conn":1}],"mesh//o":[{"_id":"node//o","name":"loose","pwr":1,"conn":1}]}}`)
+			case "changedevice":
+				if req.NodeID == "node//ro" {
+					send(`{"action":"changedevice","responseid":"` + req.ResponseID + `","result":"Access Denied"}`)
+					continue
+				}
+				send(`{"action":"event","event":{"action":"changenode","nodeid":"` + req.NodeID + `","node":{"_id":"` + req.NodeID + `","meshid":"mesh//m","name":"` + req.Name + `","rname":"host-a"}}}`)
+				send(`{"action":"changedevice","responseid":"` + req.ResponseID + `","result":"ok"}`)
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	keyring.MockInit()
+	viper.Set("profiles", []map[string]any{{"name": "pw", "server": strings.TrimPrefix(server.URL, "https://"), "username": "u", "password": "p"}})
+	t.Cleanup(viper.Reset)
+	dialog := func(title string) *qt.QWidget {
+		for _, w := range qt.QApplication_TopLevelWidgets() {
+			if w.WindowTitle() == title && w.IsVisible() {
+				return w
+			}
+		}
+		return nil
+	}
+	ui(t, func() {
+		for w := dialog("Error"); w != nil; w = dialog("Error") { // left by earlier tests
+			w.Close()
+		}
+		meshcentral.OnNodeEvent = onNodeEvent // as main does
+		refreshProfiles()
+		connect(true)
+	})
+	defer func() {
+		mainthread.Wait(disconnect)
+		meshcentral.OnNodeEvent = nil
+	}()
+	waitFor(t, "the device list", func() bool { return connected && !session.loading && len(devices) == 4 })
+
+	// rename opens the dialog and answers it, returning its texts.
+	rename := func(id, old, name string) (enabled bool, texts string) {
+		selectDevice(id)
+		e := qt.NewQKeyEvent3(qt.QEvent__KeyPress, int(qt.Key_F2), qt.NoModifier, "")
+		defer e.Delete()
+		qt.QCoreApplication_SendEvent(deviceTree.QObject, e.QEvent)
+		w := dialog("Rename " + old)
+		if w == nil {
+			t.Errorf("no dialog for %s", old)
+			return false, ""
+		}
+		var ok *qt.QPushButton
+		for _, o := range w.Children() {
+			switch {
+			case o.Inherits("QLineEdit"):
+				edit := qt.UnsafeNewQLineEdit(o.UnsafePointer())
+				if edit.Text() != old || edit.SelectedText() != old {
+					t.Errorf("offers %q, %q selected, want %q", edit.Text(), edit.SelectedText(), old)
+				}
+				edit.SetText(name)
+			case o.Inherits("QLabel"):
+				texts += qt.UnsafeNewQLabel(o.UnsafePointer()).Text() + "\n"
+			case o.Inherits("QDialogButtonBox"):
+				ok = qt.UnsafeNewQDialogButtonBox(o.UnsafePointer()).Button(qt.QDialogButtonBox__Ok)
+			}
+		}
+		if enabled = ok.IsEnabled(); enabled {
+			ok.Click()
+		} else {
+			w.Close()
+		}
+		return enabled, texts
+	}
+	mainthread.Wait(func() {
+		for _, name := range []string{"", "  ", "alpha", " alpha "} {
+			if on, _ := rename("node//a", "alpha", name); on {
+				t.Errorf("%q is a new name", name)
+			}
+		}
+		rename("node//a", "alpha", " Bench 2 ")
+	})
+	waitFor(t, "the new name", func() bool { return deviceName(devices[deviceIdx["node//a"]]) == "Bench 2" })
+	mainthread.Wait(func() {
+		if d := devices[deviceIdx["node//a"]]; d.Name != "host-a" || treeRowData("node//a").title != "Bench 2" {
+			t.Errorf("renamed to %+v, shown as %q", d, treeRowData("node//a").title)
+		}
+		rename("node//ro", "locked", "open")
+	})
+	waitFor(t, "the refusal", func() bool { return dialog("Error") != nil })
+	mainthread.Wait(func() {
+		w := dialog("Error")
+		if s := qt.UnsafeNewQMessageBox(w.UnsafePointer()).Text(); !strings.Contains(s, "rename locked: refused") {
+			t.Errorf("error %q", s)
+		}
+		w.Close()
+		if _, texts := rename("node//o", "loose", ""); !strings.Contains(texts, "when it reconnects") {
+			t.Errorf("no word on the hostname coming back: %q", texts)
+		}
+		showRename(devices[deviceIdx["node//s"]])
+		if dialog("Rename synced") != nil {
+			t.Error("offers to rename a synced device")
+		}
+		if w := dialog("Can't rename synced"); w == nil {
+			t.Error("no word on why not")
+		} else {
+			w.Close()
 		}
 	})
 }

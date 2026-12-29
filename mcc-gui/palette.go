@@ -285,6 +285,7 @@ func paletteActions(d meshcentral.Device) []paletteRow {
 		addLinks()
 		return append(rows, act("Add route…", "network-wired", func() { showAddRouteFor(d) }),
 			act("Details", "circle-info", func() { openDetails(d) }),
+			act("Rename…", "pen", func() { showRename(d) }),
 			act("Notes…", "note-sticky", func() { showNotes(d.Id, name, false) }))
 	}
 	if d.Can(meshcentral.CapTerminal) {
@@ -310,6 +311,7 @@ func paletteActions(d meshcentral.Device) []paletteRow {
 	addLinks()
 	rows = append(rows, act("Add route…", "network-wired", func() { showAddRouteFor(d) }),
 		act("Run command…", "play", func() { showRunCommandFor(d, "", false) }),
+		act("Rename…", "pen", func() { showRename(d) }),
 		act("Notes…", "note-sticky", func() { showNotes(d.Id, name, false) }),
 		act("Wake up", "sun", func() { wake(d.Id, name) }))
 	if d.Conn&1 != 0 { // the agent's, it has to be connected

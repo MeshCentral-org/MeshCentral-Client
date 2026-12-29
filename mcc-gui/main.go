@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -827,6 +828,11 @@ func buildTree() {
 				openDefault(d)
 				return
 			}
+		} else if k == int(qt.Key_F2) && connected {
+			if d, ok := shownDevice(selectedID); ok {
+				showRename(d)
+				return
+			}
 		}
 		super(e)
 	})
@@ -871,7 +877,7 @@ func deviceMenu(m *qt.QMenu, d meshcentral.Device, onBar func(key string) bool) 
 		}
 	}
 	notes := func() { showNotes(d.Id, deviceName(d), false) }
-	if d.Local { // no agent: SSH, routes, details and notes
+	if d.Local { // no agent: SSH, routes, details, name and notes
 		add("shell", "terminal", "SSH", true, func() { openWebSSH(d, false) })
 		if d.SSHSaved {
 			add("", "terminal", "SSH with another login…", true, func() { openWebSSH(d, true) })
@@ -880,6 +886,7 @@ func deviceMenu(m *qt.QMenu, d meshcentral.Device, onBar func(key string) bool) 
 		openMenu(m, d)
 		add("details", "circle-info", "Details", true, func() { openDetails(d) })
 		add("route", "network-wired", "Add route…", true, showAddRoute)
+		add("", "pen", "Rename…", true, func() { showRename(d) })
 		add("", "note-sticky", "Notes…", true, notes)
 		m.AddSeparator()
 		add("", "copy", "Copy node ID", true, copyNodeID)
@@ -901,6 +908,7 @@ func deviceMenu(m *qt.QMenu, d meshcentral.Device, onBar func(key string) bool) 
 	add("details", "circle-info", "Details", true, func() { openDetails(d) })
 	add("route", "network-wired", "Add route…", true, showAddRoute)
 	add("run", "play", "Run command…", true, showRunCommand)
+	add("", "pen", "Rename…", true, func() { showRename(d) })
 	add("", "note-sticky", "Notes…", true, notes)
 	addPowerMenu(m, d)
 	m.AddSeparator()
@@ -1920,6 +1928,54 @@ func deviceName(d meshcentral.Device) string {
 		return d.DisplayName
 	}
 	return d.Name
+}
+
+// showRename asks for d's new name on the server. The list changes with the
+// event that follows.
+func showRename(d meshcentral.Device) {
+	old := deviceName(d)
+	g := meshcentral.GroupOf(d)
+	if g.NameSync && !g.NameOverride {
+		showInfo("Can't rename "+old, "The group "+g.Name+" keeps device names the same as their hostnames, a new name would be lost when the device reconnects. This is set in the group's features in the web UI.")
+		return
+	}
+	f := newForm("Rename "+old, "Rename")
+	name := f.entry("New name", old, "", func(s string) error {
+		switch strings.TrimSpace(s) {
+		case "":
+			return errors.New("required")
+		case old:
+			return errors.New("unchanged")
+		}
+		return nil
+	})
+	name.SetMaxLength(max(meshcentral.MaxDeviceName, len(old)))
+	name.SetMinimumWidth(260)
+	name.SelectAll()
+	if g.NameSync {
+		note := qt.NewQLabel3("The device's hostname replaces the name when it reconnects.")
+		note.SetWordWrap(true)
+		f.add("", note.QWidget)
+	}
+	f.show(0, func() { renameDevice(d.Id, old, strings.TrimSpace(name.Text())) })
+}
+
+func renameDevice(id, old, name string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := meshcentral.RenameDevice(ctx, id, name)
+		mainthread.Start(func() {
+			switch {
+			case errors.Is(err, context.DeadlineExceeded):
+				showError(fmt.Errorf("rename %s: the server didn't answer", old))
+			case err != nil:
+				showError(fmt.Errorf("rename %s: %w", old, err))
+			default:
+				logf("Renamed %s to %s", old, name)
+			}
+		})
+	}()
 }
 
 func selectedDevice() (meshcentral.Device, bool) {

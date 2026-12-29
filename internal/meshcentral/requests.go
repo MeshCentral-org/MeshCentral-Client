@@ -67,7 +67,7 @@ func handleReply(m map[string]interface{}) {
 		}
 	case "getNotes":
 		id, _ = m["id"].(string)
-	case "wakedevices":
+	case "wakedevices", "changedevice":
 		id, _ = m["responseid"].(string)
 	default:
 		id, _ = m["nodeid"].(string)

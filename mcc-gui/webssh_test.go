@@ -32,7 +32,7 @@ func TestLocalDevice(t *testing.T) {
 			}
 			return got
 		}
-		routes := []string{"SSH route", "SFTP route", "RDP route", "HTTP route", "HTTPS route", "Cockpit route", "VNC route", "Add route…", "Details", "Notes…"}
+		routes := []string{"SSH route", "SFTP route", "RDP route", "HTTP route", "HTTPS route", "Cockpit route", "VNC route", "Add route…", "Details", "Rename…", "Notes…"}
 		if got := titles(devices[0]); !slices.Equal(got, append([]string{"SSH"}, routes...)) {
 			t.Errorf("actions %q", got)
 		}

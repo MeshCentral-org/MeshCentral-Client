@@ -26,6 +26,10 @@ type Group struct {
 	ID   string // mesh//…
 	Name string
 	Type int // 1 Intel AMT only, 2 mesh agent, 3 local, 4 IP-KVM
+
+	// NameSync has the server name devices after their hostname when they
+	// connect, NameOverride lets them be renamed until then.
+	NameSync, NameOverride bool
 }
 
 // GroupAgent is the type of the groups agents can be added to.
@@ -99,6 +103,16 @@ func KnownGroups() []Group {
 	settings.deviceMu.Lock()
 	defer settings.deviceMu.Unlock()
 	return slices.Clone(settings.groupList)
+}
+
+// GroupOf is d's group from KnownGroups, empty if it's not known.
+func GroupOf(d Device) Group {
+	for _, g := range KnownGroups() {
+		if g.ID == d.MeshID {
+			return g
+		}
+	}
+	return Group{}
 }
 
 // AgentFile is a file the server builds for a group, Path relative to the

@@ -1,6 +1,7 @@
 package meshcentral
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -262,5 +263,30 @@ func TestParseNodeCaps(t *testing.T) {
 	}
 	if (Device{Local: true}).Can(CapTerminal) {
 		t.Error("a device without an agent can't open a terminal")
+	}
+}
+
+func TestRenameDevice(t *testing.T) {
+	controlServer(t, func(ws *websocket.Conn) {
+		for {
+			var req map[string]any
+			if ws.ReadJSON(&req) != nil {
+				return
+			}
+			result := map[string]string{"node//a": "ok", "node//ro": "Access Denied", "node//bad": "Invalid nodeid"}[req["nodeid"].(string)]
+			if req["action"] == "changedevice" && req["name"] == "Bench 2" && result != "" {
+				ws.WriteJSON(map[string]any{"action": "changedevice", "responseid": req["responseid"], "result": result})
+			}
+		}
+	}, handleReply)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := RenameDevice(ctx, "node//a", "Bench 2"); err != nil {
+		t.Error(err)
+	}
+	for id, want := range map[string]string{"node//ro": "Manage Device Group Computers right", "node//bad": "Invalid nodeid"} {
+		if err := RenameDevice(ctx, id, "Bench 2"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", id, err)
+		}
 	}
 }

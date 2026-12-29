@@ -12,7 +12,7 @@ Every shell, file browser, desktop and details view is a tab; drag tabs to reord
 
 ### Quick actions
 
-Ctrl+K (Cmd+K on macOS, Ctrl+Shift+K inside a shell) searches every device, most used first. Enter opens a device; Tab lists its actions: shell, files, desktop, details, routes, run command, notes and power.
+Ctrl+K (Cmd+K on macOS, Ctrl+Shift+K inside a shell) searches every device, most used first. Enter opens a device; Tab lists its actions: shell, files, desktop, details, routes, run command, rename, notes and power.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/dark-palette-actions.png">
@@ -23,6 +23,7 @@ Ctrl+K (Cmd+K on macOS, Ctrl+Shift+K inside a shell) searches every device, most
 
 - **Open:** double-click a device or press Enter for a shell. Settings can change this to files, desktop, details or `ssh`.
 - **Choose what shows** under each device's name in **Settings**, **Device list**. The hostname, IP address and OS show by default; the logged in users, description, tags and the web UI's other list columns can be added. Hover over a device to read a line that's cut off.
+- **Rename** a device from its right-click menu or with F2. The new name shows for everyone on the server, the device keeps its hostname. It needs the Manage Device Group Computers right, and a group that doesn't sync names with hostnames.
 - **Right-click** a device or group for notes, power actions and **Add agent**, which gives the same downloads, install commands and QR codes as the web UI, also for groups with no devices yet.
 - **Sessions:** a device that someone has a desktop, shell, files or route session open on says so, live ("in use by bob, you"), whichever tool the session comes from. `mcc ls` has an "In use by" column. Search for `s:terminal` or `s:bob` to find these devices. A route counts only while a connection through it is open.
 - **Details** shows what the web UI's General and Details tabs do, and each session's user, and updates as they change. Its power graph shows when the device was online, asleep or offline over the last 7 days; point at a bar for the exact times.
@@ -106,6 +107,7 @@ mcc files mkdir|rm [-r]|mv|cp -i <nodeid> ...
 mcc files ls --ask -i <nodeid> /            # The device's user allows access first
 
 mcc details -i <nodeid> [--json]
+mcc rename -i <nodeid> "Bench 2"            # The name on the server, the hostname stays
 mcc power wake|sleep|restart|off -i <nodeid>
 mcc run -i <nodeid> "hostnamectl set-hostname edge-01"   # Fire and forget, no output
 mcc run -i <nodeid> --as-user "notify-send hello"

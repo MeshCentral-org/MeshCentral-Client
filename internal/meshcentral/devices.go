@@ -152,7 +152,8 @@ func handleMeshesCommand(command map[string]interface{}) {
 		name, _ := mesh["name"].(string)
 		mtype, _ := mesh["mtype"].(float64)
 		groups[id], types[id], relays[id] = name, int(mtype), str(mesh["relayid"])
-		list = append(list, Group{ID: id, Name: name, Type: int(mtype)})
+		flags := int(numOr(mesh["flags"]))
+		list = append(list, Group{ID: id, Name: name, Type: int(mtype), NameSync: flags&2 != 0, NameOverride: flags&16 != 0})
 	}
 	settings.groups, settings.groupTypes, settings.groupRelays = groups, types, relays
 	settings.deviceMu.Lock()
@@ -192,6 +193,28 @@ func handleEventCommand(command map[string]interface{}) {
 		}
 	}
 	OnNodeEvent(e)
+}
+
+// MaxDeviceName is the longest name the web UI takes.
+const MaxDeviceName = 64
+
+// RenameDevice changes a device's name on the server, its hostname stays.
+// Everyone who sees the device gets a "changenode" event. ctx needs a
+// deadline.
+func RenameDevice(ctx context.Context, nodeID, name string) error {
+	b, _ := json.Marshal(map[string]string{"action": "changedevice", "nodeid": nodeID, "name": name, "responseid": nodeID})
+	m, err := request(ctx, replyKey("changedevice", nodeID), b)
+	if err != nil {
+		return err
+	}
+	switch result := str(m["result"]); result {
+	case "ok":
+		return nil
+	case "Access Denied":
+		return errors.New("refused, renaming needs the Manage Device Group Computers right")
+	default:
+		return fmt.Errorf("not renamed: %s", result)
+	}
 }
 
 // devicesMu serializes QueryDevices, the replies carry no request ID so only

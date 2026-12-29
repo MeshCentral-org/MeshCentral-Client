@@ -173,7 +173,7 @@ func TestQueryGroups(t *testing.T) {
 			if ws.ReadJSON(&request) != nil {
 				return
 			}
-			ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"meshes","meshes":[{"_id":"mesh//a","name":"Lab","mtype":2},{"_id":"mesh//b","name":"AMT","mtype":1}]}`))
+			ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"meshes","meshes":[{"_id":"mesh//a","name":"Lab","mtype":2,"flags":19},{"_id":"mesh//b","name":"AMT","mtype":1}]}`))
 		}
 	}, func(m map[string]interface{}) {
 		if m["action"] == "meshes" {
@@ -186,7 +186,7 @@ func TestQueryGroups(t *testing.T) {
 		settings.deviceMu.Unlock()
 	})
 	groups, err := QueryGroups()
-	want := []Group{{"mesh//a", "Lab", GroupAgent}, {"mesh//b", "AMT", 1}}
+	want := []Group{{ID: "mesh//a", Name: "Lab", Type: GroupAgent, NameSync: true, NameOverride: true}, {ID: "mesh//b", Name: "AMT", Type: 1}}
 	if err != nil || !reflect.DeepEqual(groups, want) {
 		t.Errorf("got %v, %v", groups, err)
 	}
