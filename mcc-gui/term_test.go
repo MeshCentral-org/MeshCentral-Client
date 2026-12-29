@@ -63,7 +63,7 @@ func newTestTerm(t *testing.T) *term {
 	var tm *term
 	mainthread.Wait(func() {
 		tm = newTerm()
-		tm.w.Resize(int(80*tm.cw)+1, int(24*tm.ch)+1)
+		tm.w.Resize(int(80*tm.cw)+1+tm.bar.SizeHint().Width(), int(24*tm.ch)+1)
 		tm.relayout()
 	})
 	t.Cleanup(func() { mainthread.Wait(func() { tm.close(); tm.w.DeleteLater() }) })
@@ -401,6 +401,46 @@ func TestTermWheelSmallSteps(t *testing.T) {
 	})
 }
 
+// The scroll bar follows the view and moves it, and is idle for full screen
+// programs, which have no history.
+func TestTermScrollBar(t *testing.T) {
+	tm := newTestTerm(t)
+	check := func(how string, top, history int) {
+		t.Helper()
+		if tm.bar.Value() != top || tm.bar.Maximum() != history || tm.scroll != history-top {
+			t.Errorf("%s: bar at %d of %d, scroll %d, want %d of %d", how, tm.bar.Value(), tm.bar.Maximum(), tm.scroll, top, history)
+		}
+	}
+	write := func(s string) { // returns once the queued refresh ran
+		tm.Write([]byte(s))
+		mainthread.Wait(func() {})
+	}
+	write(strings.Repeat("line\r\n", 123)) // 100 lines above the screen
+	mainthread.Wait(func() {
+		check("output", 100, 100)
+		tm.scrollBy(30)
+		check("scrolling the view", 70, 100)
+		tm.bar.SetValue(40)
+		check("moving the bar", 40, 100)
+	})
+	write("more\r\n")
+	mainthread.Wait(func() {
+		check("output while scrolled back", 40, 101)
+		tm.input(func() {})
+		check("typing", 101, 101)
+		tm.bar.SetValue(0)
+		check("moving the bar to the top", 0, 101)
+		// Dragged to the end before the bar knows of new output.
+		tm.Write([]byte("more\r\n"))
+		tm.bar.SetValue(101)
+		check("moving the bar to the end", 102, 102)
+	})
+	write("\x1b[?1049h")
+	mainthread.Wait(func() { check("full screen program", 0, 0) })
+	write("\x1b[?1049l")
+	mainthread.Wait(func() { check("back from it", 102, 102) })
+}
+
 // The history setting applies to new and open terminals, a shorter one drops
 // the oldest lines and keeps the view and selection on theirs.
 func TestTermHistorySetting(t *testing.T) {
@@ -413,7 +453,7 @@ func TestTermHistorySetting(t *testing.T) {
 		if n := tm.emu.Scrollback().MaxLines(); n != 20000 {
 			t.Errorf("new terminal keeps %d lines", n)
 		}
-		tm.w.Resize(int(80*tm.cw)+1, int(24*tm.ch)+1)
+		tm.w.Resize(int(80*tm.cw)+1+tm.bar.SizeHint().Width(), int(24*tm.ch)+1)
 		tm.relayout()
 		for i := range 6000 {
 			fmt.Fprintf(tm, "line%04d\r\n", i)

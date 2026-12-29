@@ -27,6 +27,7 @@ import (
 // blocks, and a write can't stall on a device that stopped reading.
 type term struct {
 	w   *qt.QWidget
+	bar *qt.QScrollBar // the history, on w's right edge
 	mu  sync.Mutex
 	emu *vt.Emulator
 	in  *byteQueue // keystrokes and replies, read by the session
@@ -102,6 +103,22 @@ func newTerm() *term {
 	t.w.SetCursor(cursor)
 	cursor.Delete()
 	t.w.SetMinimumSize2(80, 40)
+	t.bar = qt.NewQScrollBar4(qt.Vertical, t.w)
+	arrow := qt.NewQCursor2(qt.ArrowCursor) // not the text cursor of w
+	t.bar.SetCursor(arrow)
+	arrow.Delete()
+	t.bar.OnValueChanged(func(v int) {
+		if t.closed {
+			return
+		}
+		live := v == t.bar.Maximum()
+		t.clampScroll() // new output first, v is a line of the history
+		if live {
+			t.scrollBy(-t.scroll)
+		} else {
+			t.scrollBy(t.historyLen - v - t.scroll)
+		}
+	})
 	t.setFont()
 	t.w.OnPaintEvent(func(_ func(*qt.QPaintEvent), _ *qt.QPaintEvent) { t.paint() })
 	t.w.OnResizeEvent(func(_ func(*qt.QResizeEvent), _ *qt.QResizeEvent) { t.relayout() })
@@ -187,7 +204,7 @@ func (t *term) Write(p []byte) (int, error) {
 				t.mu.Lock()
 				t.syncHistory()
 				t.mu.Unlock()
-				t.w.Update()
+				t.refresh()
 			}
 		})
 	}
@@ -244,8 +261,22 @@ func (t *term) input(f func()) {
 	t.mu.Unlock()
 	if t.scroll != 0 {
 		t.scroll = 0
-		t.w.Update()
+		t.refresh()
 	}
+}
+
+// refresh repaints and moves the scroll bar to the view.
+func (t *term) refresh() {
+	n := t.historyLen
+	if t.onAltScreen() {
+		n = 0
+	}
+	t.bar.BlockSignals(true) // only the user's scrolling moves the view
+	t.bar.SetPageStep(t.rows)
+	t.bar.SetRange(0, n)
+	t.bar.SetValue(n - t.scroll)
+	t.bar.BlockSignals(false)
+	t.w.Update()
 }
 
 func (t *term) setFont() {
@@ -264,9 +295,12 @@ func (t *term) setFont() {
 	t.ascent = fm.Ascent() + (t.ch-fm.Height())/2
 }
 
-// relayout fits the grid to the widget and resizes the emulator.
+// relayout fits the grid to the widget and resizes the emulator. The scroll
+// bar always takes its space, the shell would be resized as it comes and goes.
 func (t *term) relayout() {
-	cols := max(2, int(float64(t.w.Width())/t.cw))
+	barW := t.bar.SizeHint().Width()
+	t.bar.SetGeometry(t.w.Width()-barW, 0, barW, t.w.Height())
+	cols := max(2, int(float64(t.w.Width()-barW)/t.cw))
 	rows := max(1, int(float64(t.w.Height())/t.ch))
 	if cols == t.cols && rows == t.rows {
 		return
@@ -277,6 +311,7 @@ func (t *term) relayout() {
 	t.mu.Unlock()
 	t.size.Store(uint64(cols)<<32 | uint64(rows))
 	t.clampScroll()
+	t.refresh()
 	if t.onResize != nil {
 		t.onResize()
 	}
@@ -345,7 +380,7 @@ func (t *term) setHistory(lines int) {
 	t.emu.SetScrollbackSize(lines)
 	t.syncHistory()
 	t.mu.Unlock()
-	t.w.Update()
+	t.refresh()
 }
 
 func (t *term) clampScroll() {
@@ -364,7 +399,7 @@ func (t *term) scrollBy(d int) {
 	if t.sel.dragging {
 		t.dragTo(t.sel.x, t.sel.y)
 	}
-	t.w.Update()
+	t.refresh()
 }
 
 // cellAt returns the cell on a line of history+screen, locked by the caller.
