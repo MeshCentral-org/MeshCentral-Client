@@ -165,6 +165,7 @@ var OnControlState = func(up bool) {}
 // NodeEvent is a device event the server pushed. "nodeconnect" carries the
 // new Conn/Pwr state. "addnode" and "changenode" usually carry the device in
 // Device, whose Conn/Pwr are then not the live state (nodeconnect tracks it).
+// "sysinfohash" and "ifchange" mean new system or network information.
 // The others, and those two without Device, mean the device list is stale.
 type NodeEvent struct {
 	Action    string

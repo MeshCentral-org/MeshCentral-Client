@@ -1187,7 +1187,7 @@ func refreshDevices() {
 				showError(err)
 			} else {
 				setDevices(devs)
-				syncDetailsSessions()
+				syncDetails()
 			}
 			if reloadAgain {
 				reloadAgain = false
@@ -1491,9 +1491,14 @@ func flushNodeEvents() {
 	// contents may change, otherwise only rows are redrawn.
 	resort, refilter := false, searchEntry.Text() != ""
 	changed := false
+	stale := map[string]bool{} // devices whose details changed
 	for _, e := range events {
 		i, known := deviceIdx[e.NodeID]
+		if e.Action != "devicesessions" { // it has them all
+			stale[e.NodeID] = true
+		}
 		switch {
+		case e.Action == "sysinfohash" || e.Action == "ifchange":
 		case e.Action == "nodeconnect":
 			if !known || devices[i].Local { // taken as on, nothing reports its state
 				continue
@@ -1539,6 +1544,11 @@ func flushNodeEvents() {
 			// Group changes, or a device change without the device, reload
 			// once the burst settles.
 			scheduleReload()
+		}
+	}
+	for _, dv := range detailsTabs {
+		if stale[dv.d.Id] {
+			dv.fetch()
 		}
 	}
 	if resort {

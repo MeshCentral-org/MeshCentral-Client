@@ -267,3 +267,43 @@ func TestNodesReplyRouting(t *testing.T) {
 		t.Errorf("the device list has %d devices", n)
 	}
 }
+
+// The server sends the power states as seconds between them, the first since
+// 1970, and nothing for an offline device without records.
+func TestPowerTimeline(t *testing.T) {
+	controlServer(t, func(ws *websocket.Conn) {
+		for {
+			var req struct{ Action, NodeID string }
+			if ws.ReadJSON(&req) != nil {
+				return
+			}
+			if line, ok := map[string]string{
+				"node//a":     `[0, 1793000000.5, 1, 3600, 1, 60, 3, 120.25, 0]`,
+				"node//never": `[]`,
+				"node//now":   `[1, 1793000000500, 1]`, // only its state now, in milliseconds
+				"node//new":   `[0, 1793000000500, 1]`,
+			}[req.NodeID]; ok {
+				ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"powertimeline","nodeid":"`+req.NodeID+`","timeline":`+line+`}`))
+			}
+		}
+	}, handleReply)
+	at := func(ms int64) time.Time { return time.UnixMilli(1793000000500 + ms) }
+	for id, want := range map[string][]PowerChange{
+		"node//a":     {{}, {at(0), 1}, {at(3660_000), 3}, {at(3780_250), 0}},
+		"node//never": {{}},
+		"node//now":   {{State: 1}},
+		"node//new":   {{}, {at(0), 1}},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		got, err := PowerTimeline(ctx, id)
+		cancel()
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %v, %v, want %v", id, got, err, want)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if got, err := PowerTimeline(ctx, "node//none"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("no records: %v, %v", got, err)
+	}
+}

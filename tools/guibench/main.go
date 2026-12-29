@@ -701,6 +701,17 @@ func control(w http.ResponseWriter, r *http.Request) {
 			send(map[string]any{"action": "nodes", "nodes": nodes})
 			counters(user).lists.Add(1)
 			once.Do(func() { close(listed) })
+		case "powertimeline":
+			// Its states over the last days: work hours, a reboot, asleep.
+			now := time.Now()
+			at := time.Date(now.Year(), now.Month(), now.Day()-8, 7, 40, 0, 0, time.Local)
+			line, last := []any{0, at.Unix(), 1}, at
+			for _, c := range []struct{ day, hour, min, state int }{{7, 18, 10, 0}, {6, 8, 5, 1}, {5, 19, 30, 0}, {4, 7, 50, 1},
+				{4, 12, 20, 3}, {4, 13, 15, 1}, {3, 17, 45, 0}, {2, 8, 0, 1}, {2, 14, 30, 0}, {2, 14, 36, 1}} {
+				at = time.Date(now.Year(), now.Month(), now.Day()-c.day, c.hour, c.min, 0, 0, time.Local)
+				line, last = append(line, at.Sub(last).Seconds(), c.state), at
+			}
+			send(map[string]any{"action": "powertimeline", "nodeid": cmd.NodeID, "timeline": line})
 		case "getsysinfo", "getnetworkinfo", "lastconnect":
 			reply := map[string]any{}
 			json.Unmarshal([]byte(map[string]string{"getsysinfo": demoSysInfo, "getnetworkinfo": demoNetInfo,

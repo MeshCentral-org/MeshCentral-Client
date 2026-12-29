@@ -425,7 +425,7 @@ func onServerWebSocket(conn *websocket.Conn, dial func() (*websocket.Conn, error
 			handleUserInfoCommand(command)
 		case "meshes":
 			handleMeshesCommand(command)
-		case "nodes", "getNotes", "getsysinfo", "getnetworkinfo", "lastconnect", "lastconnects", "wakedevices":
+		case "nodes", "getNotes", "getsysinfo", "getnetworkinfo", "lastconnect", "lastconnects", "powertimeline", "wakedevices":
 			handleReply(command)
 		case "event":
 			handleEventCommand(command)

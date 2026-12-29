@@ -185,6 +185,8 @@ func TestHandleEventCommand(t *testing.T) {
 		`{"action":"event","event":{"action":"changenode","nodeid":"node//3"}}`,
 		`{"action":"event","event":{"action":"addnode","node":{"_id":"node//4","name":"No group"}}}`,
 		`{"action":"event","event":{"action":"servertimelinestats"}}`,
+		`{"action":"event","event":{"action":"sysinfohash","nodeid":"node//1","hash":"x"}}`,
+		`{"action":"event","event":{"action":"ifchange","nodeid":"node//1"}}`,
 	} {
 		var cmd map[string]interface{}
 		if err := json.Unmarshal([]byte(msg), &cmd); err != nil {
@@ -193,8 +195,8 @@ func TestHandleEventCommand(t *testing.T) {
 		handleEventCommand(cmd)
 	}
 
-	if len(got) != 4 {
-		t.Fatalf("got %d events, want 4: %+v", len(got), got)
+	if len(got) != 6 {
+		t.Fatalf("got %d events, want 6: %+v", len(got), got)
 	}
 	if e := got[0]; e.Action != "nodeconnect" || e.NodeID != "node//1" || e.Conn != 1 || e.Pwr != 1 || e.Device != nil {
 		t.Errorf("nodeconnect: %+v", e)
@@ -211,6 +213,9 @@ func TestHandleEventCommand(t *testing.T) {
 	}
 	if e := got[3]; e.Device != nil {
 		t.Errorf("addnode without a group: %+v", e.Device)
+	}
+	if a, b := got[4], got[5]; a.Action != "sysinfohash" || a.NodeID != "node//1" || b.Action != "ifchange" || b.NodeID != "node//1" {
+		t.Errorf("new details: %+v, %+v", a, b)
 	}
 }
 

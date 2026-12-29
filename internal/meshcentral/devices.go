@@ -174,7 +174,7 @@ func handleEventCommand(command map[string]interface{}) {
 	e := NodeEvent{}
 	e.Action, _ = ev["action"].(string)
 	switch e.Action {
-	case "nodeconnect", "addnode", "removenode", "changenode", "createmesh", "deletemesh", "meshchange", "devicesessions":
+	case "nodeconnect", "addnode", "removenode", "changenode", "createmesh", "deletemesh", "meshchange", "devicesessions", "sysinfohash", "ifchange":
 	default:
 		return
 	}

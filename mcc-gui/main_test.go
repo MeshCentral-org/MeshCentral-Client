@@ -221,7 +221,7 @@ func TestReconnectReloads(t *testing.T) {
 		defer func() { detailsTabs = nil }()
 		dv.render()
 		setDevices([]meshcentral.Device{d})
-		syncDetailsSessions()
+		syncDetails()
 		if text := dv.view.ToPlainText(); dv.info.Sessions != nil || strings.Contains(text, "Terminal") {
 			t.Errorf("details keep the ended session: %q", text)
 		}

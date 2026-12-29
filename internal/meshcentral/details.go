@@ -90,6 +90,43 @@ func GetDeviceInfo(ctx context.Context, nodeID string) (*DeviceInfo, error) {
 	return info, nil
 }
 
+// PowerChange is a device entering a power state. It's one of the web UI's:
+// 0 offline, 1 on, 2 to 5 asleep in S1 to S4, 6 soft-off, 7 present, 8 off.
+type PowerChange struct {
+	Time  time.Time // zero for the state before the first record
+	State int
+}
+
+// PowerTimeline fetches the power states the server recorded for a device,
+// oldest first, by default of the last 10 days. ctx needs a deadline, the
+// server doesn't answer for an offline device it has no records of.
+func PowerTimeline(ctx context.Context, nodeID string) ([]PowerChange, error) {
+	b, _ := json.Marshal(map[string]string{"action": "powertimeline", "nodeid": nodeID})
+	m, err := request(ctx, replyKey("powertimeline", nodeID), b)
+	if err != nil {
+		return nil, err
+	}
+	// The first state, the time it ended in seconds, the next state, then
+	// pairs of the seconds that one lasted and its next. Empty if it was
+	// offline throughout.
+	line, _ := m["timeline"].([]interface{})
+	changes := []PowerChange{{}}
+	if len(line) > 0 {
+		changes[0].State = int(numOr(line[0]))
+	}
+	var at float64
+	for i := 1; i+1 < len(line); i += 2 {
+		at += numOr(line[i])
+		if i == 1 && at > 1e11 { // milliseconds when only the current state is known
+			at /= 1000
+		}
+		if state := int(numOr(line[i+1])); state != changes[len(changes)-1].State {
+			changes = append(changes, PowerChange{time.UnixMilli(int64(at * 1000)), state})
+		}
+	}
+	return changes, nil
+}
+
 // DetailSection is one titled part of a device's details. Its rows come in
 // groups, such as one per network interface, a group's title may be empty.
 type DetailSection struct {

@@ -25,7 +25,7 @@ Ctrl+K (Cmd+K on macOS, Ctrl+Shift+K inside a shell) searches every device, most
 - **Choose what shows** under each device's name in **Settings**, **Device list**. The hostname, IP address and OS show by default; the logged in users, description, tags and the web UI's other list columns can be added. Hover over a device to read a line that's cut off.
 - **Right-click** a device or group for notes, power actions and **Add agent**, which gives the same downloads, install commands and QR codes as the web UI, also for groups with no devices yet.
 - **Sessions:** a device that someone has a desktop, shell, files or route session open on says so, live ("in use by bob, you"), whichever tool the session comes from. `mcc ls` has an "In use by" column. Search for `s:terminal` or `s:bob` to find these devices. A route counts only while a connection through it is open.
-- **Details** shows what the web UI's General and Details tabs do, and each session's user.
+- **Details** shows what the web UI's General and Details tabs do, and each session's user, and updates as they change. Its power graph shows when the device was online, asleep or offline over the last 7 days; point at a bar for the exact times.
 
 ### Files
 
