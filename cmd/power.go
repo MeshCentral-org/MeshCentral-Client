@@ -14,6 +14,8 @@ import (
 // powerActions are the agent's, by the name mcc power takes.
 var powerActions = map[string]meshcentral.PowerAction{"sleep": meshcentral.Sleep, "restart": meshcentral.Restart, "off": meshcentral.PowerOff}
 
+var powerFeatures = map[string]meshcentral.Feature{"wake": meshcentral.FeatWake, "sleep": meshcentral.FeatSleep, "restart": meshcentral.FeatPower, "off": meshcentral.FeatPower}
+
 var powerCmd = &cobra.Command{
 	Use:   "power wake|sleep|restart|off",
 	Short: "Wake a node, or put it to sleep, restart it or power it off",
@@ -30,7 +32,9 @@ sleep, restart and off go to the node's agent, which has to be connected, and ne
 		nodeID, _ := cmd.Flags().GetString("nodeid")
 		debug, _ := cmd.Flags().GetBool("debug")
 		insecure, _ := cmd.Flags().GetBool("insecure")
-		nodeID = resolveNodeID(nodeID, insecure, debug)
+		d := resolveDevice(nodeID, insecure, debug)
+		need(d, powerFeatures[args[0]], "Power "+args[0])
+		nodeID = d.Id
 		defer meshcentral.StopSocket()
 
 		if args[0] == "wake" {

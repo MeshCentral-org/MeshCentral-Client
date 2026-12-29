@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +32,18 @@ func lacks(d meshcentral.Device, c int, what string) bool {
 	showInfo("Not available", deviceName(d)+"'s agent offers no "+what+", "+capNote(c)+".")
 	return true
 }
+
+// unable says d's agent can't do f and tells the user, what naming it. On
+// the Qt thread.
+func unable(d meshcentral.Device, f meshcentral.Feature, what string) bool {
+	why := d.Lacks(f)
+	if why != "" {
+		showInfo("Not available", fmt.Sprintf("%s isn't available on %s: %s.", what, deviceName(d), why))
+	}
+	return why != ""
+}
+
+func notAvailable(why string) string { return "Not available: " + why }
 
 // capNote says why an agent may not offer c.
 func capNote(c int) string {

@@ -21,7 +21,9 @@ var runCmd = &cobra.Command{
 		insecure, _ := cmd.Flags().GetBool("insecure")
 		asUser, _ := cmd.Flags().GetBool("as-user")
 
-		nodeID = resolveNodeID(nodeID, insecure, debug)
+		d := resolveDevice(nodeID, insecure, debug)
+		need(d, meshcentral.FeatRun, "Run command")
+		nodeID = d.Id
 
 		runAsUser := 0
 		if asUser {

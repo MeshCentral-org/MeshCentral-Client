@@ -32,8 +32,10 @@ var routeCmd = &cobra.Command{
 			fmt.Println("Error parsing bind address:", err)
 			return
 		}
+		d := resolveDevice(nodeID, insecure, debug)
+		need(d, meshcentral.FeatRoute, "A route")
 		route := meshcentral.Route{
-			NodeID:      resolveNodeID(nodeID, insecure, debug),
+			NodeID:      d.Id,
 			BindAddress: bindaddr,
 			LocalPort:   localport,
 			Target:      target,

@@ -515,3 +515,49 @@ func TestDesktopSetLock(t *testing.T) {
 		}
 	}
 }
+
+// macOS agents drop the compression command with the scaling and frame rate,
+// the quality goes to them in the short one too. Others only get the long.
+func TestDesktopShortQuality(t *testing.T) {
+	for _, short := range []bool{true, false} {
+		got := make(chan []byte, 100)
+		agent := &fakeagent.DesktopAgent{Screens: map[int]*image.RGBA{1: fakeagent.DemoScreen(64, 48)}, Input: func(b []byte) {
+			if len(b) > 1 && b[1] == kvmCompression {
+				got <- append([]byte(nil), b...)
+			}
+		}}
+		srv := httptest.NewServer(agent)
+		t.Cleanup(srv.Close)
+		ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		screen := make(chan struct{}, 10)
+		d, err := NewDesktop(ws, DefaultSession, DesktopOptions{ShortQuality: short}, DesktopEvents{Screen: func(int, int) { screen <- struct{}{} }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(d.Close)
+		<-screen
+		d.SetQuality(80, 100*time.Millisecond)
+		d.SetQuality(81, 100*time.Millisecond) // the end of what 80 sent
+		saw := false
+		for {
+			var b []byte
+			select {
+			case b = <-got:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no compression command")
+			}
+			if bytes.Equal(b, []byte{0, 5, 0, 6, 1, 80}) {
+				saw = true
+			}
+			if len(b) == 10 && b[5] == 81 {
+				break
+			}
+		}
+		if saw != short {
+			t.Errorf("short quality %v: the short command was sent: %v", short, saw)
+		}
+	}
+}

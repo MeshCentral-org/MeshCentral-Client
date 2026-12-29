@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -96,6 +97,16 @@ func resolveDevice(nodeID string, insecure, debug bool) meshcentral.Device {
 		}
 	}
 	return meshcentral.Device{Id: nodeID}
+}
+
+// need exits if d's agent can't do f, what naming it: the agent ignores what
+// it can't do, without an answer.
+func need(d meshcentral.Device, f meshcentral.Feature, what string) {
+	if why := d.Lacks(f); why != "" {
+		fmt.Fprintf(os.Stderr, "%s isn't available on %s: %s.\n", what, cmp.Or(d.DisplayName, d.Name, d.Id), why)
+		meshcentral.StopSocket()
+		os.Exit(1)
+	}
 }
 
 // normalizeNodeID accepts a bare ID as shown in the web UI (e.g. in gotonode=)

@@ -230,6 +230,9 @@ func startChoice(d meshcentral.Device, c routeChoice) {
 // isn't reopened at the next connect, the link is there for that. ask is for
 // a link from outside the app: what it opens for the first time needs a yes.
 func openLinked(d meshcentral.Device, r *meshcentral.Route, app string, ask bool) {
+	if unable(d, meshcentral.FeatRoute, "A route") {
+		return
+	}
 	ar := &activeRoute{route: r, device: deviceName(d), app: app, temp: true}
 	id := session.id
 	start := func() {
@@ -299,6 +302,9 @@ func deviceLinks(d meshcentral.Device) []deviceLink {
 			links = append(links, deviceLink{l.Name, "folder", "the server's link to the files", true, func() { openFilesTab(d, consent{}) }})
 		}
 	}
+	if d.Lacks(meshcentral.FeatRoute) != "" {
+		return links
+	}
 	for _, c := range choicesFor(d) {
 		if _, ok := presetFor(c.Port, c.UDP); ok && c.builtin && c.app != meshcentral.AppSCP {
 			continue
@@ -327,6 +333,7 @@ func deviceLinks(d meshcentral.Device) []deviceLink {
 func openMenu(m *qt.QMenu, d meshcentral.Device) {
 	sub := m.AddMenu2(icon("arrow-up-right-from-square"), "Open")
 	links := deviceLinks(d)
+	sub.SetEnabled(len(links) > 0)
 	for i, l := range links {
 		if i > 0 && links[i-1].server && !l.server {
 			sub.AddSeparator()

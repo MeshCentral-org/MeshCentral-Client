@@ -49,6 +49,19 @@ To always open desktops in a separate window or with a window per display, set *
 
 The toolbar also sets the display, the image quality, and fit or actual-size view.
 
+### What each OS allows
+
+Some agents can't do everything, and most ignore a request they don't know instead of refusing it. The app turns these off, and says why in the button's tooltip. `mcc` stops with the reason.
+
+| Devices | Not available |
+|---|---|
+| iOS | Controlling the desktop (view only) and its clipboard, lock when closed, user consent, power actions and wake, run command, routes and SSH, editing, copying and moving files, new folders and renaming at the top level |
+| Android | Lock when closed, Ctrl+Alt+Del, user consent, power actions and wake, run command, routes and SSH, editing, copying and moving files, new folders and renaming |
+| macOS | Sleep, lock when closed, Ctrl+Alt+Del, a lower desktop resolution |
+| Linux | Sleep, Ctrl+Alt+Del, a lower desktop resolution |
+
+On iOS, the person holding the device has to start sharing its screen each time.
+
 ### Routes
 
 Each port forward starts and stops on its own, and reopens on the same local port at the next connect. **Open** launches the matching client: the browser for web ports, `ssh` in a terminal, and `mstsc` or the system's `rdp://` handler for RDP. If the computer has no client for a route, a message says what to install, and the route keeps running for any other client. **Copy** gives the device's node ID, or an [SSH config](#ssh-config-and-vs-code-remote-ssh) block.

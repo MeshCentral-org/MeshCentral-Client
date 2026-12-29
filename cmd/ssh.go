@@ -73,6 +73,8 @@ for. --save has the server keep it. Ctrl-] ends that session.`,
 			return
 		}
 
+		need(device, meshcentral.FeatRoute, "SSH")
+
 		aliasPort := 0 // the one the user picked
 		if cmd.Flags().Changed("port") {
 			aliasPort = remoteport

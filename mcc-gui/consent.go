@@ -29,6 +29,11 @@ func (c consent) suffix() string {
 	return ""
 }
 
+// unable is whether d's agent can't do what c asks for, it tells the user.
+func (c consent) unable(d meshcentral.Device) bool {
+	return c != consent{} && unable(d, meshcentral.FeatConsent, "Asking the user or a privacy bar")
+}
+
 // consentChoice is a way to open a device with its user's consent, ok if
 // its agent offers it.
 type consentChoice struct {
@@ -42,7 +47,7 @@ type consentChoice struct {
 func consentChoices(d meshcentral.Device) []consentChoice {
 	ask := consent{Ask: true}
 	choice := func(name, ic string, c consent, cap int, run func()) consentChoice {
-		return consentChoice{name + c.suffix(), ic, run, d.Can(cap)}
+		return consentChoice{name + c.suffix(), ic, run, d.Can(cap) && d.Lacks(meshcentral.FeatConsent) == ""}
 	}
 	var list []consentChoice
 	for _, c := range []consent{{Ask: true, Bar: true}, ask, {Bar: true}} {

@@ -50,7 +50,7 @@ func (ft *filesTab) paths(sel []meshcentral.FileEntry) []string {
 
 // clip cuts or copies sel, for a paste in another folder.
 func (ft *filesTab) clip(sel []meshcentral.FileEntry, cut bool) {
-	if len(sel) == 0 || ft.drives {
+	if len(sel) == 0 || ft.drives || ft.refused(ft.d.Lacks(meshcentral.FeatEdit)) {
 		return
 	}
 	fileClip.nodeID, fileClip.paths, fileClip.cut = ft.d.Id, ft.paths(sel), cut
@@ -288,7 +288,7 @@ func (ft *filesTab) dragAndDrop() {
 	ft.list.Viewport().SetAcceptDrops(true)
 	ft.list.OnStartDrag(func(_ func(qt.DropAction), _ qt.DropAction) {
 		sel := ft.selected()
-		if len(sel) == 0 || ft.drives {
+		if len(sel) == 0 || ft.drives || ft.d.Lacks(meshcentral.FeatEdit) != "" {
 			return
 		}
 		b, _ := json.Marshal(dragFiles{Node: ft.d.Id, Paths: ft.paths(sel)})

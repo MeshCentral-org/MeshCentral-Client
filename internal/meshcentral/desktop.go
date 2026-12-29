@@ -102,6 +102,8 @@ type Desktop struct {
 	frameMs int
 	started bool // the screen size arrived, input goes through
 
+	shortQuality bool // DesktopOptions.ShortQuality
+
 	// The reader's partial command, while a long one spans messages.
 	acc     []byte
 	accSize int
@@ -174,6 +176,10 @@ type DesktopOptions struct {
 	Ask  bool // the local user allows access before the screen shows
 	Bar  bool // a privacy bar on the device's screen while the session is open, the local user can end it there
 	Lock bool // lock the device's screen when the session ends, on Windows and Linux devices; Desktop.SetLock changes it
+
+	// ShortQuality is for macOS agents, which only take the quality in a
+	// command of its own, without the scaling and frame rate they lack.
+	ShortQuality bool
 }
 
 // OpenDesktop opens a remote desktop session to nodeID, showing session,
@@ -208,7 +214,7 @@ func NewDesktop(conn *websocket.Conn, session int, opts DesktopOptions, ev Deskt
 		o["autolock"] = true
 	}
 	options := o.json()
-	d := &Desktop{conn: conn, ev: ev, out: make(chan []byte, 1024), done: make(chan struct{}), quality: 50, scaling: 1024, frameMs: 100}
+	d := &Desktop{conn: conn, ev: ev, out: make(chan []byte, 1024), done: make(chan struct{}), quality: 50, scaling: 1024, frameMs: 100, shortQuality: opts.ShortQuality}
 	conn.SetReadLimit(maxTunnelMessage) // dialTunnel's, for conns dialed elsewhere (tests)
 	if err := joinTunnel(conn, 2, desktopJoinTimeout, "desktop", func() {
 		if ev.Recorded != nil {
@@ -424,10 +430,9 @@ func (d *Desktop) command(cmd int, v []byte) error {
 		}
 		first := !d.started
 		d.started = true
-		quality, scaling, frameMs := d.quality, d.scaling, d.frameMs
 		d.mu.Unlock()
 		if changed {
-			d.send(compression(quality, scaling, frameMs), false)
+			d.sendCompression()
 			d.send(kvmCmd(kvmPause, 0), false)
 			d.send(kvmCmd(kvmInputLock, 2), false) // asks for the input lock state
 		}
@@ -705,7 +710,7 @@ func (d *Desktop) SetQuality(quality int, frame time.Duration) {
 
 // SetScaling has the agent scale the screen down to scaling/1024 (128 to
 // 1024) before sending it, as the web UI's Scaling setting does. It sends a
-// new screen size, and mouse positions are in its pixels. Only Windows
+// new screen size, and mouse positions are in its pixels. Windows and Android
 // agents scale, others ignore it.
 func (d *Desktop) SetScaling(scaling int) {
 	d.mu.Lock()
@@ -716,10 +721,14 @@ func (d *Desktop) SetScaling(scaling int) {
 
 func (d *Desktop) sendCompression() {
 	d.mu.Lock()
-	started, b := d.started, compression(d.quality, d.scaling, d.frameMs)
+	started, quality, b := d.started, d.quality, compression(d.quality, d.scaling, d.frameMs)
 	d.mu.Unlock()
-	if started {
-		d.send(b, false)
+	if !started {
+		return
+	}
+	d.send(b, false)
+	if d.shortQuality {
+		d.send(kvmCmd(kvmCompression, 1, byte(quality)), false)
 	}
 }
 

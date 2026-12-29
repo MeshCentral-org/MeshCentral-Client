@@ -151,7 +151,7 @@ var fullscreenDesktop *desktopTab
 // openDesktop opens a tab with d's screen, asking its user first or showing
 // a privacy bar as c says, also when it reconnects.
 func openDesktop(d meshcentral.Device, c consent) {
-	if noAgent(d) || lacks(d, meshcentral.CapDesktop, "desktop") {
+	if noAgent(d) || lacks(d, meshcentral.CapDesktop, "desktop") || c.unable(d) {
 		return
 	}
 	dt := &desktopTab{d: d, c: c, name: deviceName(d), down: map[uint64]sentKey{}}
@@ -262,6 +262,7 @@ func (dt *desktopTab) build() {
 	// away, and whatever the device copies replaces it.
 	dt.clipBtn = button("Sync clipboard", "clipboard", clipTip)
 	dt.clipBtn.SetCheckable(true)
+	dt.limit(dt.clipBtn, meshcentral.FeatClipboard, "Sync clipboard")
 	dt.clipBtn.OnToggled(func(bool) {
 		dt.resetClipboard()
 		dt.showSize()
@@ -273,10 +274,12 @@ func (dt *desktopTab) build() {
 	dt.clipTimer.Start(1000)
 
 	// Off, the screen is only watched: nothing typed or clicked goes to the
-	// device, and local shortcuts work again. It starts as Settings say.
+	// device, and local shortcuts work again. It starts as Settings say, and
+	// stays off where the device takes no input.
 	dt.inputBtn = button("Control", "", "")
 	dt.inputBtn.SetCheckable(true)
-	dt.inputBtn.SetChecked(desktopInputStart())
+	dt.inputBtn.SetChecked(dt.d.Lacks(meshcentral.FeatControl) == "" && desktopInputStart())
+	dt.inputBtn.SetEnabled(dt.d.Lacks(meshcentral.FeatControl) == "")
 	dt.icons = append(dt.icons, dt.inputLook)
 	dt.inputLook()
 	dt.inputBtn.OnToggled(func(on bool) {
@@ -329,6 +332,7 @@ func (dt *desktopTab) build() {
 		dt.view.SetFocus()
 	})
 	dt.cadBtn = button("Ctrl+Alt+Del", "shield-halved", tip("Send Ctrl+Alt+Del", "Pressed here, this computer keeps it"))
+	dt.limit(dt.cadBtn, meshcentral.FeatCtrlAltDel, "Send Ctrl+Alt+Del")
 	dt.cadBtn.OnClicked(func() {
 		if dt.live {
 			dt.sess.CtrlAltDel()
@@ -339,7 +343,8 @@ func (dt *desktopTab) build() {
 	// dropped. The agent does it on Windows and Linux.
 	dt.lockBtn = button("Lock when closed", "lock", tip("Lock when closed", "The device locks its screen when this desktop closes or the connection drops. Windows and Linux devices"))
 	dt.lockBtn.SetCheckable(true)
-	dt.lockBtn.SetChecked(pref("desktopLock") == "on")
+	dt.lockBtn.SetChecked(pref("desktopLock") == "on" && dt.d.Lacks(meshcentral.FeatLock) == "")
+	dt.limit(dt.lockBtn, meshcentral.FeatLock, "Lock when closed")
 	dt.lockBtn.OnToggled(func(on bool) {
 		setPref("desktopLock", map[bool]string{true: "on", false: ""}[on])
 		if dt.live {
@@ -408,12 +413,13 @@ func (dt *desktopTab) build() {
 func (dt *desktopTab) scaleMenu() {
 	m := qt.NewQMenu(dt.scaleBtn.QWidget)
 	m.SetAttribute(qt.WA_DeleteOnClose)
-	item := func(group *qt.QActionGroup, text string, checked bool, f func()) {
+	item := func(group *qt.QActionGroup, text string, checked bool, f func()) *qt.QAction {
 		a := m.AddActionWithText(text)
 		a.SetCheckable(true)
 		a.SetChecked(checked)
 		group.AddAction(a)
 		a.OnTriggered(func() { f(); dt.view.SetFocus() })
+		return a
 	}
 	m.AddActionWithText("View").SetEnabled(false)
 	views := qt.NewQActionGroup(m.QObject)
@@ -421,10 +427,14 @@ func (dt *desktopTab) scaleMenu() {
 		item(views, v.name, i == dt.viewMode, func() { dt.setViewMode(i) })
 	}
 	m.AddSeparator()
-	m.AddActionWithText("Resolution sent, Windows devices").SetEnabled(false)
+	heading, why := "Resolution sent", dt.d.Lacks(meshcentral.FeatScaling)
+	if why != "" {
+		heading += ": " + why
+	}
+	m.AddActionWithText(heading).SetEnabled(false)
 	scalings := qt.NewQActionGroup(m.QObject)
 	for _, sc := range desktopScalings {
-		item(scalings, strconv.FormatFloat(float64(sc)*100/1024, 'f', -1, 64)+" %", sc == dt.scaling, func() { dt.setScaling(sc) })
+		item(scalings, strconv.FormatFloat(float64(sc)*100/1024, 'f', -1, 64)+" %", sc == dt.scaling, func() { dt.setScaling(sc) }).SetEnabled(why == "")
 	}
 	popupBelow(m, dt.scaleBtn.QWidget)
 }
@@ -570,7 +580,19 @@ func (dt *desktopTab) inputLook() {
 		dt.inputBtn.SetToolTip(tip("Control", "The mouse and keyboard go to the device. Click for view only"))
 	} else {
 		dt.inputBtn.SetIcon(icon("eye"))
-		dt.inputBtn.SetToolTip(tip("View only", "Nothing typed or clicked reaches the device. Click to take control"))
+		more := "Nothing typed or clicked reaches the device. Click to take control"
+		if why := dt.d.Lacks(meshcentral.FeatControl); why != "" {
+			more = notAvailable(why)
+		}
+		dt.inputBtn.SetToolTip(tip("View only", more))
+	}
+}
+
+// limit disables b, name's button, if the device's agent lacks f.
+func (dt *desktopTab) limit(b *qt.QPushButton, f meshcentral.Feature, name string) {
+	if why := dt.d.Lacks(f); why != "" {
+		b.SetEnabled(false)
+		b.SetToolTip(tip(name, notAvailable(why)))
 	}
 }
 
@@ -961,17 +983,25 @@ func (dt *desktopTab) setLive(live bool) {
 	}
 	dt.live = live
 	dt.reconnect.SetVisible(!live)
-	dt.clipBtn.SetEnabled(live)
+	dt.clipBtn.SetEnabled(live && dt.d.Lacks(meshcentral.FeatClipboard) == "")
 	dt.displaySel.SetEnabled(live && !dt.splitBtn.IsChecked())
-	for _, w := range []*qt.QWidget{dt.typeBtn.QWidget, dt.cadBtn.QWidget} {
-		w.SetEnabled(dt.inputOn())
-	}
+	dt.typeBtn.SetEnabled(dt.inputOn())
+	dt.cadBtn.SetEnabled(dt.inputOn() && dt.d.Lacks(meshcentral.FeatCtrlAltDel) == "")
 	dt.sysKeysBtn.SetEnabled(dt.inputOn())
 	dt.keyMapBtn.SetEnabled(dt.inputOn())
 	for _, v := range dt.views() {
 		v.Update() // an ended session's screen goes
 	}
 	dt.updateSysKeys()
+}
+
+// waiting is the status until the screen shows: s, but on iOS, where each
+// time the device's user has to start sharing it.
+func (dt *desktopTab) waiting(s string) string {
+	if dt.d.BaseOS == "iOS" {
+		return "Waiting for the device's user to start screen sharing…"
+	}
+	return s
 }
 
 // showSize puts the screen size in the status, after the agent's notice.
@@ -981,7 +1011,7 @@ func (dt *desktopTab) showSize() {
 	}
 	w, h := dt.sess.Size()
 	if w == 0 {
-		setStatus(dt.status, cmp.Or(dt.notice, "Waiting for the screen…"), false)
+		setStatus(dt.status, cmp.Or(dt.notice, dt.waiting("Waiting for the screen…")), false)
 		return
 	}
 	s := fmt.Sprintf("%d × %d", w, h)
@@ -1085,9 +1115,9 @@ func (dt *desktopTab) open(session int) {
 		dt.scroll.Show()
 		dt.view.SetFocus()
 	}
-	setStatus(dt.status, "Connecting…", false)
+	setStatus(dt.status, dt.waiting("Connecting…"), false)
 	q, scaling := desktopQualities[dt.qualitySel.CurrentIndex()], dt.scaling
-	opts := meshcentral.DesktopOptions{Ask: dt.c.Ask, Bar: dt.c.Bar, Lock: dt.lockBtn.IsChecked()}
+	opts := meshcentral.DesktopOptions{Ask: dt.c.Ask, Bar: dt.c.Bar, Lock: dt.lockBtn.IsChecked(), ShortQuality: dt.d.BaseOS == "macOS"}
 	// Events of this attempt, on the Qt thread while it's the tab's latest.
 	later := func(f func()) {
 		mainthread.Start(func() {

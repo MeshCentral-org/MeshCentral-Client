@@ -605,6 +605,33 @@ func TestDesktopConsentClears(t *testing.T) {
 	})
 }
 
+// iOS takes no input: its desktop is view only whatever Settings say, with
+// the buttons that send input off, and doesn't change how others start.
+func TestDesktopViewOnlyIOS(t *testing.T) {
+	fakeDesktop(t, &fakeagent.DesktopAgent{Screens: map[int]*image.RGBA{1: fakeagent.DemoScreen(64, 48)}})
+	var dt *desktopTab
+	ui(t, func() {
+		openDesktop(meshcentral.Device{Id: "n", Name: "phone", BaseOS: "iOS"}, consent{})
+		dt = desktopTabs[0]
+	})
+	t.Cleanup(func() { mainthread.Wait(func() { dt.close() }) })
+	waitFor(t, "live desktop", func() bool { return dt.live })
+	mainthread.Wait(func() {
+		dt.inputBtn.Click()
+		if dt.inputBtn.IsChecked() || dt.inputOn() {
+			t.Error("input is on")
+		}
+		for name, b := range map[string]*qt.QPushButton{"control": dt.inputBtn, "system keys": dt.sysKeysBtn, "layout": dt.keyMapBtn, "paste": dt.typeBtn, "Ctrl+Alt+Del": dt.cadBtn, "clipboard": dt.clipBtn, "lock": dt.lockBtn} {
+			if b.IsEnabled() {
+				t.Errorf("%s is enabled", name)
+			}
+		}
+		if pref("desktopInputLast") != "" {
+			t.Error("the last input was changed")
+		}
+	})
+}
+
 // Opened asking the user with a privacy bar, the agent gets both in the
 // options and asks; Recent keeps it so. Lock when closed goes to the agent as
 // it changes, and with the options of the next session.
@@ -928,4 +955,39 @@ func TestDesktopSessions(t *testing.T) {
 	list, listErr = nil, context.DeadlineExceeded
 	dt = open()
 	waitFor(t, "the default session", func() bool { return dt.status.Text() == "64 × 48" })
+}
+
+// A Mac's desktop takes input and the clipboard, but not what its agent
+// ignores. Lock when closed set for other devices isn't asked of it.
+func TestDesktopMacLimits(t *testing.T) {
+	fakeDesktop(t, &fakeagent.DesktopAgent{Screens: map[int]*image.RGBA{1: fakeagent.DemoScreen(64, 48)}})
+	fake, opts := openDesktopSession, make(chan meshcentral.DesktopOptions, 1)
+	openDesktopSession = func(id string, session int, o meshcentral.DesktopOptions, ev meshcentral.DesktopEvents) (*meshcentral.Desktop, error) {
+		opts <- o
+		return fake(id, session, o, ev)
+	}
+	var dt *desktopTab
+	ui(t, func() {
+		setPref("desktopLock", "on")
+		openDesktop(meshcentral.Device{Id: "n", Name: "mac", BaseOS: "macOS"}, consent{})
+		dt = desktopTabs[0]
+	})
+	t.Cleanup(func() { mainthread.Wait(func() { dt.close(); setPref("desktopLock", "") }) })
+	waitFor(t, "live desktop", func() bool { return dt.live })
+	if o := <-opts; o.Lock || !o.ShortQuality {
+		t.Errorf("opened with %+v", o)
+	}
+	mainthread.Wait(func() {
+		for name, c := range map[string]struct {
+			b  *qt.QPushButton
+			on bool
+		}{"control": {dt.inputBtn, true}, "clipboard": {dt.clipBtn, true}, "paste": {dt.typeBtn, true}, "lock": {dt.lockBtn, false}, "Ctrl+Alt+Del": {dt.cadBtn, false}} {
+			if c.b.IsEnabled() != c.on {
+				t.Errorf("%s enabled: %v", name, !c.on)
+			}
+		}
+		if pref("desktopLock") != "on" {
+			t.Error("the lock setting was changed")
+		}
+	})
 }

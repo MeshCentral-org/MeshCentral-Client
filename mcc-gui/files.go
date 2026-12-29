@@ -150,7 +150,7 @@ var filesTabs []*filesTab
 // openFilesTab opens a tab browsing d's files, from the root, asking its
 // user first as c says.
 func openFilesTab(d meshcentral.Device, c consent) {
-	if noAgent(d) || lacks(d, meshcentral.CapFiles, "file access") {
+	if noAgent(d) || lacks(d, meshcentral.CapFiles, "file access") || c.unable(d) {
 		return
 	}
 	ft := &filesTab{d: d, c: c, name: deviceName(d)}
@@ -635,12 +635,19 @@ func onlyFiles(es []meshcentral.FileEntry) bool {
 }
 
 func (ft *filesTab) updateButtons() {
+	folders := ft.d.LacksIn(ft.cur)
+	for b, name := range map[*qt.QPushButton]string{ft.mkdirBtn: "New folder", ft.renameBtn: "Rename (F2)"} {
+		if folders != "" {
+			name += "\n" + notAvailable(folders)
+		}
+		b.SetToolTip(name)
+	}
 	sel := ft.selected()
 	ft.upBtn.SetEnabled(!ft.atRoot())
-	ft.mkdirBtn.SetEnabled(!ft.drives)
+	ft.mkdirBtn.SetEnabled(!ft.drives && folders == "")
 	ft.upload.SetEnabled(!ft.drives)
 	ft.download.SetEnabled(onlyFiles(sel))
-	ft.renameBtn.SetEnabled(len(sel) == 1 && !ft.drives)
+	ft.renameBtn.SetEnabled(len(sel) == 1 && !ft.drives && folders == "")
 	ft.deleteBtn.SetEnabled(len(sel) > 0 && !ft.drives)
 }
 
@@ -648,6 +655,11 @@ func (ft *filesTab) updateButtons() {
 func (ft *filesTab) activate(e meshcentral.FileEntry) {
 	if e.IsDir() {
 		ft.navigate(ft.path(e))
+		return
+	}
+	if why := ft.d.Lacks(meshcentral.FeatEdit); why != "" {
+		confirm("Can't edit", fmt.Sprintf("Editing %s in place isn't available: %s. Download it instead?", e.Name, why),
+			func() { ft.askDownload([]meshcentral.FileEntry{e}) })
 		return
 	}
 	if e.Size > editMax {
@@ -666,14 +678,20 @@ func (ft *filesTab) contextMenu(pos *qt.QPoint) {
 		ft.list.SetCurrentItem(item)
 	}
 	sel := ft.selected()
+	edit, folders := ft.d.Lacks(meshcentral.FeatEdit) == "", ft.d.LacksIn(ft.cur) == ""
 	m := qt.NewQMenu(ft.list.QWidget)
 	m.SetAttribute(qt.WA_DeleteOnClose)
+	add := func(ic, text string, ok bool, f func()) {
+		a := m.AddAction2(icon(ic), text)
+		a.SetEnabled(ok)
+		a.OnTriggered(f)
+	}
 	if len(sel) == 1 {
 		e := sel[0]
 		if e.IsDir() {
 			m.AddAction2(icon("folder"), "Open").OnTriggered(func() { ft.activate(e) })
 		} else {
-			m.AddAction2(icon("pen-to-square"), "Edit").OnTriggered(func() { ft.activate(e) })
+			add("pen-to-square", "Edit", edit, func() { ft.activate(e) })
 		}
 	}
 	if onlyFiles(sel) {
@@ -681,11 +699,11 @@ func (ft *filesTab) contextMenu(pos *qt.QPoint) {
 	}
 	if len(sel) > 0 && !ft.drives {
 		if len(sel) == 1 {
-			m.AddAction2(icon("pen"), "Rename…").OnTriggered(func() { ft.askRename(sel[0]) })
+			add("pen", "Rename…", folders, func() { ft.askRename(sel[0]) })
 		}
 		m.AddSeparator()
-		m.AddAction2(icon("scissors"), "Cut").OnTriggered(func() { ft.clip(sel, true) })
-		m.AddAction2(icon("copy"), "Copy").OnTriggered(func() { ft.clip(sel, false) })
+		add("scissors", "Cut", edit, func() { ft.clip(sel, true) })
+		add("copy", "Copy", edit, func() { ft.clip(sel, false) })
 	}
 	if ft.canPaste() {
 		if len(sel) == 1 && sel[0].IsDir() {
@@ -703,7 +721,7 @@ func (ft *filesTab) contextMenu(pos *qt.QPoint) {
 		m.AddAction2(icon("trash-can"), "Delete…").OnTriggered(func() { ft.askDelete(sel) })
 	}
 	if len(sel) == 0 && !ft.drives {
-		m.AddAction2(icon("folder-plus"), "New folder…").OnTriggered(ft.askNewFolder)
+		add("folder-plus", "New folder…", folders, ft.askNewFolder)
 		m.AddAction2(icon("upload"), "Upload…").OnTriggered(ft.askUpload)
 	}
 	m.AddAction2(icon("rotate"), "Reload").OnTriggered(func() { ft.navigate(ft.cur) })
@@ -739,8 +757,16 @@ func validName(s string) error {
 	return nil
 }
 
+// refused says in the status why the device can't do something, "" if it can.
+func (ft *filesTab) refused(why string) bool {
+	if why != "" {
+		setStatus(ft.status, notAvailable(why), true)
+	}
+	return why != ""
+}
+
 func (ft *filesTab) askNewFolder() {
-	if ft.drives {
+	if ft.drives || ft.refused(ft.d.LacksIn(ft.cur)) {
 		return
 	}
 	f := newForm("New folder in "+ft.cur, "Create")
@@ -755,7 +781,7 @@ func (ft *filesTab) newFolder(name string) {
 }
 
 func (ft *filesTab) askRename(e meshcentral.FileEntry) {
-	if ft.drives {
+	if ft.drives || ft.refused(ft.d.LacksIn(ft.cur)) {
 		return
 	}
 	f := newForm("Rename "+e.Name, "Rename")

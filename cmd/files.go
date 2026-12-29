@@ -205,7 +205,7 @@ var filesMkdirCmd = &cobra.Command{
 	Use:   "mkdir [path]...",
 	Short: "Create remote folders",
 	Run: func(cmd *cobra.Command, args []string) {
-		s := openFiles(cmd, false)
+		s := openFiles(cmd, false, meshcentral.FeatFolders)
 		if len(args) == 0 {
 			dir := pickRemote(s, "Create a folder in", "", false, true)
 			name, _ := pterm.DefaultInteractiveTextInput.Show("Folder name")
@@ -259,7 +259,7 @@ var filesMvCmd = &cobra.Command{
 	Use:   "mv [source]... [target]",
 	Short: "Move or rename remote files and folders",
 	Run: func(cmd *cobra.Command, args []string) {
-		s := openFiles(cmd, false)
+		s := openFiles(cmd, false, meshcentral.FeatFolders)
 		forEachTarget(s, pickSourceTarget(s, args, "Move", true), s.Rename)
 		closeFiles(s)
 	},
@@ -269,7 +269,7 @@ var filesCpCmd = &cobra.Command{
 	Use:   "cp [source]... [target]",
 	Short: "Copy remote files (the agent can't copy folders)",
 	Run: func(cmd *cobra.Command, args []string) {
-		s := openFiles(cmd, false)
+		s := openFiles(cmd, false, meshcentral.FeatEdit)
 		forEachTarget(s, pickSourceTarget(s, args, "Copy", false), s.Copy)
 		closeFiles(s)
 	},
@@ -328,8 +328,9 @@ func catchInterrupt() {
 
 // openFiles resolves the node like the other commands and opens a files
 // channel. toStdout means stdout carries file data, so there is no device
-// picker to draw on it.
-func openFiles(cmd *cobra.Command, toStdout bool) *meshcentral.FileSession {
+// picker to draw on it. needs are what the command takes of the agent beyond
+// listing and transfers.
+func openFiles(cmd *cobra.Command, toStdout bool, needs ...meshcentral.Feature) *meshcentral.FileSession {
 	nodeID, _ := cmd.Flags().GetString("nodeid")
 	debug, _ := cmd.Flags().GetBool("debug")
 	insecure, _ := cmd.Flags().GetBool("insecure")
@@ -339,7 +340,14 @@ func openFiles(cmd *cobra.Command, toStdout bool) *meshcentral.FileSession {
 		os.Exit(1)
 	}
 
-	nodeID = resolveNodeID(nodeID, insecure, debug)
+	d := resolveDevice(nodeID, insecure, debug)
+	if ask {
+		need(d, meshcentral.FeatConsent, "--ask")
+	}
+	for _, f := range needs {
+		need(d, f, "files "+cmd.Name())
+	}
+	nodeID = d.Id
 	waiting := false
 	s, err := meshcentral.OpenFiles(nodeID, ask, meshcentral.SessionEvents{
 		Recorded: func() { fmt.Fprintln(os.Stderr, "The server records this session") },

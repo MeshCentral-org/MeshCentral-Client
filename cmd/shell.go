@@ -17,7 +17,11 @@ var shellCmd = &cobra.Command{
 		insecure, _ := cmd.Flags().GetBool("insecure")
 		ask, _ := cmd.Flags().GetBool("ask")
 
-		nodeID = resolveNodeID(nodeID, insecure, debug)
+		d := resolveDevice(nodeID, insecure, debug)
+		if ask {
+			need(d, meshcentral.FeatConsent, "--ask")
+		}
+		nodeID = d.Id
 
 		// open shell
 		protocol := 1

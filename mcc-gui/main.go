@@ -518,14 +518,16 @@ func buildUI() *qt.QWidget {
 		}
 	}))
 	capActs = []capAct{
-		{shellAct, meshcentral.CapTerminal, shellAct.ToolTip()},
-		{deskAct, meshcentral.CapDesktop, deskAct.ToolTip()},
-		{filesAct, meshcentral.CapFiles, filesAct.ToolTip()},
-		{consentAct, 0, consentAct.ToolTip()},
+		{shellAct, meshcentral.CapTerminal, 0, shellAct.ToolTip()},
+		{deskAct, meshcentral.CapDesktop, 0, deskAct.ToolTip()},
+		{filesAct, meshcentral.CapFiles, 0, filesAct.ToolTip()},
+		{consentAct, 0, meshcentral.FeatConsent, consentAct.ToolTip()},
 	}
 	action("details", "Details", "circle-info", "Show the device's details: system, hardware and network", withDevice(openDetails))
-	action("run", "Run command", "play", "Run a command on the device", showRunCommand)
-	action("route", "Add route", "network-wired", "Forward a local port to the device", showAddRoute)
+	runAct := action("run", "Run command", "play", "Run a command on the device", showRunCommand)
+	routeAct := action("route", "Add route", "network-wired", "Forward a local port to the device", showAddRoute)
+	capActs = append(capActs, capAct{runAct, 0, meshcentral.FeatRun, runAct.ToolTip()},
+		capAct{routeAct, 0, meshcentral.FeatRoute, routeAct.ToolTip()})
 	var moreAct *qt.QAction
 	moreAct = action("", "More", "ellipsis-vertical", "More actions for the device", func() {
 		if m := moreMenu(); m != nil {
@@ -906,15 +908,16 @@ func deviceMenu(m *qt.QMenu, d meshcentral.Device, onBar func(key string) bool) 
 	}
 	openMenu(m, d)
 	add("details", "circle-info", "Details", true, func() { openDetails(d) })
-	add("route", "network-wired", "Add route…", true, showAddRoute)
-	add("run", "play", "Run command…", true, showRunCommand)
+	routes := d.Lacks(meshcentral.FeatRoute) == ""
+	add("route", "network-wired", "Add route…", routes, showAddRoute)
+	add("run", "play", "Run command…", d.Lacks(meshcentral.FeatRun) == "", showRunCommand)
 	add("", "pen", "Rename…", true, func() { showRename(d) })
 	add("", "note-sticky", "Notes…", true, notes)
 	addPowerMenu(m, d)
 	m.AddSeparator()
 	add("", "copy", "Copy node ID", true, copyNodeID)
-	add("", "file-code", "Copy SSH config…", true, showSSHConfig)
-	add("", "trash-can", "Forget SSH host key…", true, func() {
+	add("", "file-code", "Copy SSH config…", routes, showSSHConfig)
+	add("", "trash-can", "Forget SSH host key…", routes, func() {
 		var aliases []string
 		for _, port := range []int{0, 22, d.Ports.SSH} {
 			aliases = append(aliases, meshcentral.HostKeyAlias(d.Id, "", port))
@@ -941,11 +944,13 @@ func moreMenu() *qt.QMenu {
 var barActs map[string]*qt.QAction
 
 // capAct is a device bar action the selected device's agent may not offer:
-// what it opens, a meshcentral.Cap*, or 0 for any with an agent.
+// what it opens, a meshcentral.Cap*, or 0 for any with an agent, and the
+// feature it needs, 0 for none.
 type capAct struct {
-	a   *qt.QAction
-	cap int
-	tip string
+	a    *qt.QAction
+	cap  int
+	feat meshcentral.Feature
+	tip  string
 }
 
 var capActs []capAct
@@ -959,12 +964,14 @@ func updateDeviceBar() {
 		switch {
 		case !ok:
 		case d.Local:
-			on = ca.cap == meshcentral.CapTerminal // SSH
+			on = ca.cap == meshcentral.CapTerminal || ca.feat == meshcentral.FeatRoute // SSH and routes
 			if !on {
 				tip = "Not available: the device has no agent"
 			}
 		case ca.cap != 0 && !d.Can(ca.cap):
-			on, tip = false, "Not available: "+capNote(ca.cap)
+			on, tip = false, notAvailable(capNote(ca.cap))
+		case d.Lacks(ca.feat) != "":
+			on, tip = false, notAvailable(d.Lacks(ca.feat))
 		}
 		ca.a.SetEnabled(on)
 		ca.a.SetToolTip(tip)
@@ -2013,7 +2020,7 @@ func openShell(d meshcentral.Device, protocol int, c consent) {
 		openWebSSH(d, false)
 		return
 	}
-	if lacks(d, meshcentral.CapTerminal, "shell") {
+	if lacks(d, meshcentral.CapTerminal, "shell") || c.unable(d) {
 		return
 	}
 	name := deviceName(d)
@@ -2135,6 +2142,9 @@ func showAddRoute() {
 
 // showAddRouteFor asks for a route to d and starts it.
 func showAddRouteFor(d meshcentral.Device) {
+	if unable(d, meshcentral.FeatRoute, "A route") {
+		return
+	}
 	name := deviceName(d)
 	f := newForm("Route to "+name, "Start")
 	choices := choicesFor(d)
@@ -2248,6 +2258,9 @@ func showAddRouteFor(d meshcentral.Device) {
 // link.
 func useRoute(ar *activeRoute, open bool) {
 	r, link := ar.route, ar.temp || ar.app != ""
+	if i, ok := deviceIdx[r.NodeID]; ok && unable(devices[i], meshcentral.FeatRoute, "A route") {
+		return
+	}
 	a := recentAction{Kind: "route", NodeID: r.NodeID, Device: ar.device, BindAddress: r.BindAddress, LocalPort: r.LocalPort, Target: r.Target, RemotePort: r.RemotePort, UDP: r.UDP, User: ar.user, App: ar.app}
 	i := slices.IndexFunc(routes, func(o *activeRoute) bool {
 		x := o.route
@@ -2357,7 +2370,7 @@ func showRunCommand() {
 
 // showRunCommandFor asks to run a command on d, filled in with command.
 func showRunCommandFor(d meshcentral.Device, command string, runAsUser bool) {
-	if noAgent(d) {
+	if noAgent(d) || unable(d, meshcentral.FeatRun, "Run command") {
 		return
 	}
 	f := newForm("Run on "+deviceName(d), "Run")

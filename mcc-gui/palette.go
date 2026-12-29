@@ -309,14 +309,22 @@ func paletteActions(d meshcentral.Device) []paletteRow {
 	}
 	rows = append(rows, act("Details", "circle-info", func() { openDetails(d) }))
 	addLinks()
-	rows = append(rows, act("Add route…", "network-wired", func() { showAddRouteFor(d) }),
-		act("Run command…", "play", func() { showRunCommandFor(d, "", false) }),
-		act("Rename…", "pen", func() { showRename(d) }),
-		act("Notes…", "note-sticky", func() { showNotes(d.Id, name, false) }),
-		act("Wake up", "sun", func() { wake(d.Id, name) }))
+	if d.Lacks(meshcentral.FeatRoute) == "" {
+		rows = append(rows, act("Add route…", "network-wired", func() { showAddRouteFor(d) }))
+	}
+	if d.Lacks(meshcentral.FeatRun) == "" {
+		rows = append(rows, act("Run command…", "play", func() { showRunCommandFor(d, "", false) }))
+	}
+	rows = append(rows, act("Rename…", "pen", func() { showRename(d) }),
+		act("Notes…", "note-sticky", func() { showNotes(d.Id, name, false) }))
+	if d.Lacks(meshcentral.FeatWake) == "" {
+		rows = append(rows, act("Wake up", "sun", func() { wake(d) }))
+	}
 	if d.Conn&1 != 0 { // the agent's, it has to be connected
 		for _, pa := range powerActions {
-			rows = append(rows, act(pa.label+"…", pa.icon, func() { askPower(d, pa) }))
+			if d.Lacks(pa.feat) == "" {
+				rows = append(rows, act(pa.label+"…", pa.icon, func() { askPower(d, pa) }))
+			}
 		}
 	}
 	return rows
