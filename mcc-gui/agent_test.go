@@ -67,9 +67,16 @@ func TestAddAgentDialog(t *testing.T) {
 				}
 			}
 			if ad.form.IsRowVisibleWithWidget(ad.typeSel.QWidget) != (s.kind == agentWindows || s.kind == agentBinary) ||
+				ad.form.IsRowVisibleWithWidget(ad.typeHelp.QWidget) != ad.form.IsRowVisibleWithWidget(ad.typeSel.QWidget) ||
 				ad.form.IsRowVisibleWithWidget(ad.platSel.QWidget) != (s.kind == agentBinary) ||
 				ad.form.IsRowVisibleWithWidget(ad.asstSel.QWidget) != (s.kind == agentAssistant) {
 				t.Errorf("%s: install type rows shown wrong", s.name)
+			}
+			if h, need := ad.d.Height(), ad.d.Layout().TotalHeightForWidth(ad.d.Width()); h < need {
+				t.Errorf("%s: %d high, its texts need %d", s.name, h, need)
+			}
+			if l := ad.typeHelp; l.IsVisible() && l.Height() < l.HeightForWidth(l.Width()) {
+				t.Errorf("%s: install type help cut off", s.name)
 			}
 		}
 	})
@@ -85,6 +92,10 @@ func TestAddAgentNoGroups(t *testing.T) {
 		}
 		if saves, _, _ := bodyWidgets(ad); saves != 0 {
 			t.Errorf("%d downloads without a group", saves)
+		}
+		settle()
+		if l := ad.typeHelp; l.Height() < l.HeightForWidth(l.Width()) {
+			t.Error("install type help cut off without a group")
 		}
 	})
 }

@@ -37,13 +37,19 @@ const (
 	agentBinary
 )
 
+// agentInstallTypes are in the web UI's order and words (agentInstallTypes in
+// its default3.handlebars).
 var agentInstallTypes = []struct {
 	name  string
 	flags int
+	help  string
 }{
-	{"Background and interactive", meshcentral.InstallBoth},
-	{"Background only", meshcentral.InstallBackground},
-	{"Interactive only", meshcentral.InstallInteractive},
+	{"Let the user choose (install or connect once)", meshcentral.InstallBoth,
+		"When the file is run, the person at the computer chooses: install it permanently, or just connect for this one session without installing anything."},
+	{"Install permanently (background access)", meshcentral.InstallBackground,
+		"Installs the agent as a background service. The computer can be reached after a restart and when nobody is signed in. Best for computers you manage."},
+	{"Connect once, no install (temporary help)", meshcentral.InstallInteractive,
+		"Nothing is installed. The computer is only reachable while the person keeps the program open. Best for one-time remote help."},
 }
 
 var assistantTypes = []struct {
@@ -66,6 +72,7 @@ type agentDialog struct {
 	sysSel   *qt.QComboBox
 	platSel  *qt.QComboBox // the single binary's system
 	typeSel  *qt.QComboBox // the agent's install type
+	typeHelp *qt.QLabel    // explains it
 	asstSel  *qt.QComboBox // the Assistant's
 	form     *qt.QFormLayout
 	area     *qt.QVBoxLayout // holds body
@@ -121,6 +128,9 @@ func showAddAgent(groupID string) *agentDialog {
 		ad.typeSel.AddItem(t.name)
 	}
 	ad.form.AddRow3("Installation type", ad.typeSel.QWidget)
+	ad.typeHelp = textLabel("")
+	ad.typeHelp.SetForegroundRole(qt.QPalette__PlaceholderText)
+	ad.form.AddRow3("", ad.typeHelp.QWidget)
 	ad.asstSel = qt.NewQComboBox2()
 	for _, t := range assistantTypes {
 		ad.asstSel.AddItem(t.name)
@@ -150,8 +160,8 @@ func showAddAgent(groupID string) *agentDialog {
 	ad.platSel.OnCurrentIndexChanged(func(int) { ad.rebuild() })
 	ad.typeSel.OnCurrentIndexChanged(func(int) { ad.rebuild() })
 	ad.asstSel.OnCurrentIndexChanged(func(int) { ad.rebuild() })
+	ad.d.Resize(560, 0)
 	ad.rebuild()
-	ad.d.Resize(560, ad.d.SizeHint().Height())
 	ad.d.Open()
 
 	go func() {
@@ -201,6 +211,9 @@ func (ad *agentDialog) rebuild() {
 	kind := ad.systems[max(0, ad.sysSel.CurrentIndex())].kind
 	ad.form.SetRowVisible2(ad.platSel.QWidget, kind == agentBinary)
 	ad.form.SetRowVisible2(ad.typeSel.QWidget, kind == agentWindows || kind == agentBinary)
+	ad.form.SetRowVisible2(ad.typeHelp.QWidget, kind == agentWindows || kind == agentBinary)
+	installType := agentInstallTypes[max(0, ad.typeSel.CurrentIndex())]
+	ad.typeHelp.SetText(installType.help)
 	ad.form.SetRowVisible2(ad.asstSel.QWidget, kind == agentAssistant)
 	if ad.body != nil {
 		ad.body.Hide()
@@ -211,6 +224,7 @@ func (ad *agentDialog) rebuild() {
 	v := qt.NewQVBoxLayout(ad.body)
 	v.SetContentsMargins(0, 0, 0, 0)
 	ad.area.AddWidget(ad.body)
+	defer ad.fit()
 
 	i := ad.groupSel.CurrentIndex()
 	if len(ad.groups) == 0 || i < 0 {
@@ -219,7 +233,6 @@ func (ad *agentDialog) rebuild() {
 	}
 	a := meshcentral.NewAgentInstall(ad.groups[i])
 	group := ad.groups[i].Name
-	flags := agentInstallTypes[max(0, ad.typeSel.CurrentIndex())].flags
 	files := func(text string, fs ...meshcentral.AgentFile) {
 		v.AddWidget(textLabel(text).QWidget)
 		for _, f := range fs {
@@ -229,13 +242,13 @@ func (ad *agentDialog) rebuild() {
 	switch kind {
 	case agentWindows:
 		files(fmt.Sprintf("Download the agent and run it on the device to add it to %q. The server and group are built into it.", group),
-			a.Windows(flags)...)
+			a.Windows(installType.flags)...)
 	case agentLinux:
 		v.AddWidget(textLabel(fmt.Sprintf("Run this command on the device to add it to %q. It needs root.", group)).QWidget)
 		ad.command(v, a.LinuxCommand(false), 7)
 		v.AddWidget(textLabel(`For BSD, run "pkg install wget sudo bash" first.`).QWidget)
 	case agentBinary:
-		f := a.Binary(meshcentral.BinaryPlatforms[max(0, ad.platSel.CurrentIndex())], flags)
+		f := a.Binary(meshcentral.BinaryPlatforms[max(0, ad.platSel.CurrentIndex())], installType.flags)
 		files(fmt.Sprintf("Download this agent on the device to add it to %q, the server and group are built into it, or run this command there:", group), f)
 		ad.command(v, a.BinaryCommand(f), 3)
 		v.AddWidget(textLabel(meshcentral.BinaryInstructions).QWidget)
@@ -261,6 +274,16 @@ func (ad *agentDialog) rebuild() {
 	}
 	for _, b := range ad.saves {
 		b.SetEnabled(ad.cancel == nil)
+	}
+}
+
+// fit grows the dialog to its wrapped texts, Qt leaves them cut off.
+func (ad *agentDialog) fit() {
+	ad.body.Show() // hidden widgets don't count
+	l := ad.d.Layout()
+	l.Activate()
+	if h := l.TotalHeightForWidth(ad.d.Width()); h > ad.d.Height() {
+		ad.d.Resize(ad.d.Width(), h)
 	}
 }
 

@@ -35,9 +35,16 @@ var agentCmd = &cobra.Command{
 current folder under the server's file name, or to -o; --link prints the URL
 to send to whoever installs it instead.
 
---type sets how it installs: for windows and binary both (default), background or
-interactive; for assistant app-on-request (default), app-always,
-tray-on-request, tray-always or tray-monitor.`,
+--type sets how it installs. For windows and binary:
+
+  both         the person at the computer chooses, install or connect once (default)
+  background   installs permanently as a service, reachable after a restart and
+               when nobody is signed in
+  interactive  connects once with nothing installed, reachable while the person
+               keeps the program open
+
+For assistant it's app-on-request (default), app-always, tray-on-request,
+tray-always or tray-monitor.`,
 	Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 	ValidArgs: []string{"windows", "linux", "binary", "macos", "mobile", "assistant"},
 	Run: func(cmd *cobra.Command, args []string) {
