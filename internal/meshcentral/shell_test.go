@@ -195,27 +195,60 @@ func TestShellEndsWithControl(t *testing.T) {
 	}
 }
 
-// The agent joins a tunnel by a "*" URL that it expands with its own server's
-// scheme, host and port, dropping any path of its own, so the server's
-// sub-path must travel in the value after the star.
-func TestServerPath(t *testing.T) {
-	for _, c := range []struct {
-		name       string
-		serverURL  string
-		serverPath string
-	}{
-		{"root", "wss://mesh.example.com:443/meshrelay.ashx", "/"},
-		{"port only", "wss://192.0.2.10:4430/meshrelay.ashx", "/"},
-		{"sub-path", "wss://mesh.example.com:8443/mesh/meshrelay.ashx", "/mesh/"},
-		{"deep sub-path", "wss://mesh.example.com/tenant/lab/meshrelay.ashx", "/tenant/lab/"},
-		{"not a URL", "mesh.example.com", "/"},
+// The agent is told to join at the path of the server's domain, whatever path
+// the profile reaches the server by.
+func TestTunnelPath(t *testing.T) {
+	for _, c := range []struct{ name, profilePath, domain, want string }{
+		{"root", "", "", "*/meshrelay.ashx"},
+		{"domain", "/tenant", "tenant", "*/tenant/meshrelay.ashx"},
+		{"proxy's path", "/proxy", "", "*/meshrelay.ashx"},
+		{"domain behind a proxy's path", "/proxy/tenant", "tenant", "*/tenant/meshrelay.ashx"},
+		{"trailing slash", "/", "", "*/meshrelay.ashx"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			oldURL := settings.ServerURL
-			defer func() { settings.ServerURL = oldURL }()
-			settings.ServerURL = c.serverURL
-			if p := serverPath(); p != c.serverPath {
-				t.Errorf("serverPath() = %q, want %q", p, c.serverPath)
+			joined := make(chan string, 1)
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ws, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer ws.Close()
+				if strings.HasSuffix(r.URL.Path, "/control.ashx") {
+					ws.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"action":"serverinfo","serverinfo":{"domainsuffix":%q}}`, c.domain))
+				}
+				for {
+					var m struct{ Action, Type, Value string }
+					if ws.ReadJSON(&m) != nil {
+						return
+					}
+					if m.Action == "authcookie" {
+						ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"authcookie","cookie":"c","rcookie":"r"}`))
+					} else if m.Type == "tunnel" {
+						joined <- m.Value
+					}
+				}
+			}))
+			settings = Settings{Insecure: true}
+			t.Cleanup(func() {
+				StopSocket()
+				server.Close()
+				settings = Settings{}
+			})
+			if err := StartSocketAs(config.Profile{Name: "test", Server: strings.TrimPrefix(server.URL, "https://") + c.profilePath, Username: "u", Password: "p"}); err != nil {
+				t.Fatal(err)
+			}
+			conn, err := dialTunnel("node//1", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			select {
+			case v := <-joined:
+				if got, _, _ := strings.Cut(v, "?"); got != c.want {
+					t.Errorf("the agent joins at %q, want %q", got, c.want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the agent wasn't asked to join")
 			}
 		})
 	}

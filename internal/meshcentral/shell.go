@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,21 +36,17 @@ func randomHex() (string, error) {
 // Desktop commands are the largest, a jumbo header ahead of one.
 const maxTunnelMessage = maxDesktopCommand + 8
 
-// serverPath is the server's sub-path with its trailing slash, "/" for a
-// server at a host's root. The agent expands a tunnel URL's leading "*" into
-// its own server's scheme, host and port, dropping any path of its own, so
-// the path must travel in the URL after the star: the web UI sends its
-// domainUrl there for the same reason.
+// serverPath is the path of the server's domain, "/" for the default one. The
+// agent expands a tunnel URL's leading "*" into its own server's scheme, host
+// and port, dropping the path, so it follows the star as in the web UI. The
+// profile's path may be a proxy's, which the agent doesn't connect through.
 func serverPath() string {
-	u, err := url.Parse(settings.ServerURL)
-	if err != nil {
-		return "/"
+	settings.deviceMu.Lock()
+	defer settings.deviceMu.Unlock()
+	if d := settings.serverInfo.domain; d != "" {
+		return "/" + d + "/"
 	}
-	path, ok := strings.CutSuffix(u.Path, "meshrelay.ashx")
-	if !ok || path == "" {
-		return "/"
-	}
-	return path
+	return "/"
 }
 
 // dialTunnel asks the agent on nodeID to join a relay tunnel for protocol p
