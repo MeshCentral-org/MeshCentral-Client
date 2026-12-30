@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,14 +37,31 @@ func randomHex() (string, error) {
 // Desktop commands are the largest, a jumbo header ahead of one.
 const maxTunnelMessage = maxDesktopCommand + 8
 
+// serverPath is the server's sub-path with its trailing slash, "/" for a
+// server at a host's root. The agent expands a tunnel URL's leading "*" into
+// its own server's scheme, host and port, dropping any path of its own, so
+// the path must travel in the URL after the star: the web UI sends its
+// domainUrl there for the same reason.
+func serverPath() string {
+	u, err := url.Parse(settings.ServerURL)
+	if err != nil {
+		return "/"
+	}
+	path, ok := strings.CutSuffix(u.Path, "meshrelay.ashx")
+	if !ok || path == "" {
+		return "/"
+	}
+	return path
+}
+
 // dialTunnel asks the agent on nodeID to join a relay tunnel for protocol p
 // (1 terminal, 2 desktop, 5 files) and dials our side of it.
 func dialTunnel(nodeID string, p int) (*websocket.Conn, error) {
 	id, _ := randomHex()
 
 	if err := send([]byte(fmt.Sprintf(
-		`{"action":"msg","nodeid":"%s","type":"tunnel","usage":%d,"value":"*/meshrelay.ashx?p=%d&nodeid=%s&id=%s&rauth=%s","responseid":"meshctrl"}`,
-		nodeID, p, p, nodeID, id, settings.RCookie))); err != nil {
+		`{"action":"msg","nodeid":"%s","type":"tunnel","usage":%d,"value":"*%smeshrelay.ashx?p=%d&nodeid=%s&id=%s&rauth=%s","responseid":"meshctrl"}`,
+		nodeID, p, serverPath(), p, nodeID, id, settings.RCookie))); err != nil {
 		return nil, err
 	}
 

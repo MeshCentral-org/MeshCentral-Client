@@ -194,3 +194,29 @@ func TestShellEndsWithControl(t *testing.T) {
 		t.Errorf("ended with %v", err)
 	}
 }
+
+// The agent joins a tunnel by a "*" URL that it expands with its own server's
+// scheme, host and port, dropping any path of its own, so the server's
+// sub-path must travel in the value after the star.
+func TestServerPath(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		serverURL  string
+		serverPath string
+	}{
+		{"root", "wss://mesh.example.com:443/meshrelay.ashx", "/"},
+		{"port only", "wss://192.0.2.10:4430/meshrelay.ashx", "/"},
+		{"sub-path", "wss://mesh.example.com:8443/mesh/meshrelay.ashx", "/mesh/"},
+		{"deep sub-path", "wss://mesh.example.com/tenant/lab/meshrelay.ashx", "/tenant/lab/"},
+		{"not a URL", "mesh.example.com", "/"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			oldURL := settings.ServerURL
+			defer func() { settings.ServerURL = oldURL }()
+			settings.ServerURL = c.serverURL
+			if p := serverPath(); p != c.serverPath {
+				t.Errorf("serverPath() = %q, want %q", p, c.serverPath)
+			}
+		})
+	}
+}
