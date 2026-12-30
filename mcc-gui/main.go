@@ -751,6 +751,7 @@ func buildUI() *qt.QWidget {
 	rl.AddWidget(topPane)
 	rl.AddWidget2(vsplit.QWidget, 1)
 	desktopChrome = []*qt.QWidget{topPane, left, logView.QWidget, tabs.TabBar().QWidget}
+	desktopMargins = rl.QLayout
 	fullscreenDesktop = nil
 	setConnected(false)
 	recent = nil

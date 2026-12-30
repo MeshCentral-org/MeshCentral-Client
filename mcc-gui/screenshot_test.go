@@ -222,6 +222,8 @@ func TestScreenshot(t *testing.T) {
 		desktopTabs[0].fullBtn.Click()
 		settle()
 		save(t, win.QWidget, filepath.Join(dir, variant+"-desktop-fullscreen.png"))
+		desktopTabs[0].bar.Hide()
+		save(t, win.QWidget, filepath.Join(dir, variant+"-desktop-fullscreen-hidden.png"))
 		desktopTabs[0].close()
 		for _, ar := range routes {
 			ar.route.Close()

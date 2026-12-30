@@ -41,7 +41,7 @@ Ctrl+K (Cmd+K on macOS, Ctrl+Shift+K inside a shell) searches every device, most
 - **Paste as keystrokes** types the clipboard on screens that refuse a paste.
 - **Capture system keys** sends Alt+Tab, the Super key and other system shortcuts to the device.
 - **Lock when closed** locks the device's screen when the desktop closes or the connection drops (Windows and Linux devices).
-- **Fullscreen** (Ctrl+Alt+Enter) keeps only the toolbar.
+- **Fullscreen** (Ctrl+Alt+Enter) gives the desktop the whole screen. The toolbar hides after a moment; rest the pointer at the middle of the top edge to bring it back, or click its pin to keep it shown.
 - **Separate window** moves the desktop out of its tab.
 - **Window per display** opens each display of a Windows device in a window of its own. The desktop's tab or window keeps the toolbar and shows where the displays are.
 

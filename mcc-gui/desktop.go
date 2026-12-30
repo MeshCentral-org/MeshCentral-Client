@@ -77,6 +77,8 @@ type desktopTab struct {
 	view       *deskView
 	scroll     *qt.QScrollArea
 	box        *qt.QVBoxLayout
+	bar        *qt.QFrame  // the toolbar, over the screen while barAuto
+	barTimer   *qt.QTimer  // to its hiding, or showing once hidden
 	sessions   *qt.QWidget // the session picker, while it's up
 	status     *qt.QLabel
 	displaySel *qt.QComboBox
@@ -86,6 +88,7 @@ type desktopTab struct {
 	inputBtn   *qt.QPushButton
 	sysKeysBtn *qt.QPushButton
 	keyMapBtn  *qt.QPushButton
+	pinBtn     *qt.QPushButton
 	fullBtn    *qt.QPushButton
 	windowBtn  *qt.QPushButton
 	splitBtn   *qt.QPushButton
@@ -146,6 +149,7 @@ type sentKey struct {
 
 var desktopTabs []*desktopTab
 var desktopChrome []*qt.QWidget
+var desktopMargins *qt.QLayout // the main window's, none in fullscreen
 var fullscreenDesktop *desktopTab
 
 // openDesktop opens a tab with d's screen, asking its user first or showing
@@ -354,6 +358,16 @@ func (dt *desktopTab) build() {
 	})
 	dt.reconnect = button("Reconnect", "rotate", tip("Reconnect", "Open the desktop again"))
 	dt.reconnect.OnClicked(dt.connect)
+	// Only in fullscreen, where the toolbar hides unless it's on.
+	dt.pinBtn = button("Keep the toolbar shown", "thumbtack", tip("Keep the toolbar shown", "Off, it hides until the pointer rests at the middle of the top edge"))
+	dt.pinBtn.SetCheckable(true)
+	dt.pinBtn.SetChecked(pref("desktopBar") == "pinned")
+	dt.pinBtn.SetVisible(false)
+	dt.pinBtn.OnToggled(func(on bool) {
+		setPref("desktopBar", map[bool]string{true: "pinned", false: ""}[on])
+		dt.placeBar()
+		dt.view.SetFocus()
+	})
 	dt.fullBtn = button("Fullscreen", "expand", "")
 	dt.fullBtn.SetCheckable(true)
 	dt.fullscreenTip(false)
@@ -383,13 +397,25 @@ func (dt *desktopTab) build() {
 		}
 	})
 
+	dt.bar = qt.NewQFrame(dt.w)
+	dt.bar.SetAutoFillBackground(true) // over the screen in fullscreen
+	dt.bar.OnLeaveEvent(func(super func(*qt.QEvent), e *qt.QEvent) {
+		super(e)
+		if dt.barAuto() {
+			dt.barTimer.Start(barHideDelay)
+		}
+	})
+	dt.barTimer = qt.NewQTimer2(dt.w.QObject)
+	dt.barTimer.OnTimeout(dt.barTick)
+	dt.w.OnResizeEvent(func(super func(*qt.QResizeEvent), e *qt.QResizeEvent) { super(e); dt.fitBar() })
 	bar := hbox(false)
 	bar.SetContentsMargins(6, 4, 0, 4) // the screen goes edge to edge, not the bar
+	dt.bar.SetLayout(bar.QLayout)
 	bar.AddWidget2(dt.status.QWidget, 1)
-	for _, b := range []*qt.QPushButton{dt.scaleBtn, dt.clipBtn, dt.inputBtn, dt.sysKeysBtn, dt.keyMapBtn, dt.typeBtn, dt.cadBtn, dt.lockBtn, dt.fullBtn, dt.windowBtn, dt.splitBtn} {
+	for _, b := range []*qt.QPushButton{dt.scaleBtn, dt.clipBtn, dt.inputBtn, dt.sysKeysBtn, dt.keyMapBtn, dt.typeBtn, dt.cadBtn, dt.lockBtn, dt.pinBtn, dt.fullBtn, dt.windowBtn, dt.splitBtn} {
 		b.SetText("")
 	}
-	for _, w := range []*qt.QWidget{dt.displaySel.QWidget, dt.qualitySel.QWidget, dt.scaleBtn.QWidget, dt.clipBtn.QWidget, dt.inputBtn.QWidget, dt.sysKeysBtn.QWidget, dt.keyMapBtn.QWidget, dt.typeBtn.QWidget, dt.cadBtn.QWidget, dt.lockBtn.QWidget, dt.fullBtn.QWidget, dt.windowBtn.QWidget, dt.splitBtn.QWidget, dt.reconnect.QWidget} {
+	for _, w := range []*qt.QWidget{dt.displaySel.QWidget, dt.qualitySel.QWidget, dt.scaleBtn.QWidget, dt.clipBtn.QWidget, dt.inputBtn.QWidget, dt.sysKeysBtn.QWidget, dt.keyMapBtn.QWidget, dt.typeBtn.QWidget, dt.cadBtn.QWidget, dt.lockBtn.QWidget, dt.pinBtn.QWidget, dt.fullBtn.QWidget, dt.windowBtn.QWidget, dt.splitBtn.QWidget, dt.reconnect.QWidget} {
 		bar.AddWidget(w)
 	}
 
@@ -400,10 +426,16 @@ func (dt *desktopTab) build() {
 	dt.scroll.SetAlignment(qt.AlignCenter)
 	dt.scroll.SetWidget(dt.view.QWidget)
 	dt.scroll.SetBackgroundRole(qt.QPalette__Dark)
+	// Around a screen smaller than the tab, the top edge is the scroll area's.
+	dt.scroll.Viewport().SetMouseTracking(true)
+	dt.scroll.OnMouseMoveEvent(func(super func(*qt.QMouseEvent), e *qt.QMouseEvent) {
+		super(e)
+		dt.barEdge(dt.scroll.Viewport(), e)
+	})
 
 	dt.box = qt.NewQVBoxLayout(dt.w)
 	dt.box.SetContentsMargins(0, 0, 0, 0)
-	dt.box.AddLayout(bar.QLayout)
+	dt.box.AddWidget(dt.bar.QWidget)
 	dt.box.AddWidget2(dt.scroll.QWidget, 1)
 	dt.relayout()
 	dt.setLive(false)
@@ -497,6 +529,12 @@ func (dt *desktopTab) newView(display int) *deskView {
 	v.OnMouseDoubleClickEvent(func(_ func(*qt.QMouseEvent), e *qt.QMouseEvent) { v.mouse(e, pressEvent) })
 	v.OnMouseReleaseEvent(func(_ func(*qt.QMouseEvent), e *qt.QMouseEvent) { v.mouse(e, releaseEvent) })
 	v.OnMouseMoveEvent(func(_ func(*qt.QMouseEvent), e *qt.QMouseEvent) { v.mouse(e, moveEvent) })
+	v.OnLeaveEvent(func(super func(*qt.QEvent), e *qt.QEvent) {
+		super(e)
+		if display == 0 && dt.bar.IsHidden() {
+			dt.barTimer.Stop() // past the edge, to another screen
+		}
+	})
 	v.OnWheelEvent(func(super func(*qt.QWheelEvent), e *qt.QWheelEvent) {
 		if !v.inputOn() {
 			super(e) // scrolls the view instead
@@ -537,6 +575,7 @@ func (dt *desktopTab) retheme() {
 func (dt *desktopTab) fullscreen(on bool) {
 	window := dt.w.Window()
 	dt.releaseKeys()
+	dt.placeBar()
 	if dt.detached {
 		// Its own window, no client chrome to hide.
 		if on {
@@ -557,6 +596,8 @@ func (dt *desktopTab) fullscreen(on bool) {
 			dt.chromeHidden = append(dt.chromeHidden, w.IsHidden())
 			w.Hide()
 		}
+		desktopMargins.SetContentsMargins(0, 0, 0, 0)
+		tabs.SetDocumentMode(true) // no frame around the tab
 		window.ShowFullScreen()
 		dt.fullscreenTip(true)
 	} else if fullscreenDesktop == dt {
@@ -564,12 +605,101 @@ func (dt *desktopTab) fullscreen(on bool) {
 		for i, w := range desktopChrome {
 			w.SetVisible(!dt.chromeHidden[i])
 		}
+		desktopMargins.UnsetContentsMargins()
+		tabs.SetDocumentMode(false)
 		window.SetWindowState(dt.windowState)
 		dt.fullscreenTip(false)
 	}
 	dt.retheme()
 	dt.relayout()
 	dt.view.SetFocus()
+}
+
+// How long the pointer rests at the top edge until the toolbar shows, so
+// reaching for the device's own controls there doesn't show it, how long the
+// toolbar stays without the pointer, and stays to be noticed, in ms.
+const (
+	barShowDelay = 250
+	barHideDelay = 600
+	barPeek      = 2500
+)
+
+// barAuto is whether the toolbar hides by itself.
+func (dt *desktopTab) barAuto() bool { return dt.fullBtn.IsChecked() && !dt.pinBtn.IsChecked() }
+
+// placeBar puts the toolbar above the screen or, hiding by itself, over it.
+func (dt *desktopTab) placeBar() {
+	dt.pinBtn.SetVisible(dt.fullBtn.IsChecked())
+	dt.barTimer.Stop()
+	dt.box.RemoveWidget(dt.bar.QWidget)
+	if dt.barAuto() {
+		dt.bar.SetFrameShape(qt.QFrame__StyledPanel)
+		dt.showBar(barPeek)
+	} else {
+		dt.bar.SetFrameShape(qt.QFrame__NoFrame)
+		dt.box.InsertWidget(0, dt.bar.QWidget)
+		dt.bar.Show()
+	}
+}
+
+// fitBar centers the toolbar at the top edge while it's over the screen,
+// clear of the corners, where the device has its windows' buttons.
+func (dt *desktopTab) fitBar() {
+	if !dt.barAuto() {
+		return
+	}
+	const status = 160 // room for it, its label has no width of its own
+	hint := dt.bar.SizeHint()
+	w := min(max(hint.Width()+status, dt.w.Width()/2), dt.w.Width())
+	dt.bar.SetGeometry((dt.w.Width()-w)/2, 0, w, hint.Height())
+	dt.bar.Raise()
+}
+
+// showBar shows the hiding toolbar for ms at least.
+func (dt *desktopTab) showBar(ms int) {
+	if dt.barAuto() {
+		dt.fitBar()
+		dt.bar.Show()
+		dt.barTimer.Start(ms)
+	}
+}
+
+// barEdge has the hidden toolbar show once the pointer, at e in w, rests at
+// the top edge where the toolbar goes.
+func (dt *desktopTab) barEdge(w *qt.QWidget, e *qt.QMouseEvent) {
+	if !dt.barAuto() || !dt.bar.IsHidden() {
+		return
+	}
+	pos, g := w.MapTo(dt.w, e.Position()), dt.bar.Geometry()
+	if x := int(pos.X()); pos.Y() >= 3 || x < g.Left() || x > g.Right() {
+		dt.barTimer.Stop()
+	} else if !dt.barTimer.IsActive() {
+		dt.barTimer.Start(barShowDelay)
+	}
+}
+
+// barTick shows the hidden toolbar, but not into a drag, or hides it once
+// it's not used and there's a screen to see instead.
+func (dt *desktopTab) barTick() {
+	if dt.bar.IsHidden() {
+		if qt.QGuiApplication_MouseButtons() == qt.NoButton {
+			dt.showBar(barPeek)
+		}
+		return
+	}
+	if dt.view.shown().Empty() || dt.bar.UnderMouse() || qt.QApplication_ActivePopupWidget() != nil {
+		return
+	}
+	// At the top edge macOS slides its menu and title bar over the toolbar,
+	// until the pointer is below them.
+	if runtime.GOOS == "darwin" && dt.w.MapFromGlobalWithQPoint(qt.QCursor_Pos()).Y() < 3*dt.bar.Height() {
+		return
+	}
+	dt.barTimer.Stop()
+	if f := dt.w.FocusWidget(); f != nil && dt.bar.IsAncestorOf(f) {
+		dt.view.SetFocus()
+	}
+	dt.bar.Hide()
 }
 
 // inputLook shows whether the device gets the mouse and keyboard or is only
@@ -601,7 +731,7 @@ func (dt *desktopTab) fullscreenTip(on bool) {
 		dt.fullBtn.SetToolTip(tip("Leave fullscreen", "Ctrl+Alt+Enter"))
 		dt.fullBtn.SetAccessibleName("Leave fullscreen")
 	} else {
-		dt.fullBtn.SetToolTip(tip("Fullscreen", "Hide the client's panels and show only the desktop. Ctrl+Alt+Enter"))
+		dt.fullBtn.SetToolTip(tip("Fullscreen", "Show only the desktop, the toolbar at the top edge. Ctrl+Alt+Enter"))
 		dt.fullBtn.SetAccessibleName("Fullscreen")
 	}
 }
@@ -992,6 +1122,7 @@ func (dt *desktopTab) setLive(live bool) {
 	for _, v := range dt.views() {
 		v.Update() // an ended session's screen goes
 	}
+	dt.showBar(barPeek) // with the status
 	dt.updateSysKeys()
 }
 
@@ -1143,6 +1274,7 @@ func (dt *desktopTab) open(session int) {
 				}
 				dt.displaySel.SetCurrentIndex(slices.Index(ids, sel))
 				dt.displaySel.SetVisible(len(ids) > 1)
+				dt.fitBar()
 			})
 		},
 		Notice: func(s string) {
@@ -1150,6 +1282,7 @@ func (dt *desktopTab) open(session int) {
 				dt.notices.log(s)
 				dt.notice = s
 				dt.showSize()
+				dt.showBar(barPeek)
 			})
 		},
 		Recorded: func() {
@@ -1390,6 +1523,9 @@ func (v *deskView) toRemote(pos *qt.QPointF) (x, y int, ok bool) {
 
 func (v *deskView) mouse(e *qt.QMouseEvent, kind int) {
 	dt := v.dt
+	if v.display == 0 {
+		dt.barEdge(v.QWidget, e)
+	}
 	if v.overview() {
 		id, on := v.boxAt(e.Position())
 		if on && kind == pressEvent {

@@ -991,3 +991,97 @@ func TestDesktopMacLimits(t *testing.T) {
 		}
 	})
 }
+
+// In fullscreen the screen gets the whole window. The toolbar goes once
+// there's a screen, comes back at the middle of the top edge, and stays
+// above the screen when pinned.
+func TestDesktopFullscreenBar(t *testing.T) {
+	fakeDesktop(t, &fakeagent.DesktopAgent{Screens: map[int]*image.RGBA{1: fakeagent.DemoScreen(64, 48)}})
+	var dt *desktopTab
+	var margin int
+	ui(t, func() {
+		setConnected(true)
+		setDevices([]meshcentral.Device{{Id: "n", MeshID: "m", Group: "G", Name: "dev", Pwr: 1}})
+		tabs.Window().Resize(1100, 700)
+		tabs.Window().Show()
+		openDesktop(devices[0], consent{})
+		dt = desktopTabs[0]
+		margin = desktopMargins.ContentsMargins().Left()
+	})
+	t.Cleanup(func() { mainthread.Wait(func() { dt.close(); tabs.Window().Hide() }) })
+	waitFor(t, "the screen", func() bool { return dt.status.Text() == "64 × 48" })
+	move := func(w *qt.QWidget, x, y int) {
+		pos := qt.NewQPointF3(float64(x), float64(y))
+		e := qt.NewQMouseEvent(qt.QEvent__MouseMove, pos, qt.NoButton, qt.NoButton, qt.NoModifier)
+		qt.QCoreApplication_SendEvent(w.QObject, e.QEvent)
+		e.Delete()
+		pos.Delete()
+	}
+	whole := func(what string) {
+		t.Helper()
+		if v, w := dt.view, dt.w.Window(); v.Width() != w.Width() || v.Height() != w.Height() {
+			t.Errorf("%s the screen has %d × %d of %d × %d", what, v.Width(), v.Height(), w.Width(), w.Height())
+		}
+	}
+	hidden := func() bool { return dt.bar.IsHidden() }
+	mainthread.Wait(func() {
+		if dt.pinBtn.IsVisible() || dt.bar.Y()+dt.bar.Height() > dt.scroll.Y() {
+			t.Error("the toolbar is over the screen outside fullscreen")
+		}
+		dt.fullBtn.Click()
+		settle()
+		whole("with the toolbar over it")
+		if hidden() || !dt.pinBtn.IsVisible() || dt.bar.X() == 0 {
+			t.Error("fullscreen did not start with the toolbar in the middle")
+		}
+		dt.barTimer.Start(1)
+	})
+	waitFor(t, "the toolbar to hide", hidden)
+	mainthread.Wait(func() {
+		whole("without the toolbar")
+		move(dt.view.QWidget, 5, 0)
+		if dt.barTimer.IsActive() {
+			t.Error("the corner brings the toolbar back")
+		}
+		move(dt.view.QWidget, dt.view.Width()/2, 0)
+		move(dt.view.QWidget, dt.view.Width()/2, 50)
+		if dt.barTimer.IsActive() || !hidden() {
+			t.Error("passing the edge brings the toolbar back")
+		}
+		move(dt.view.QWidget, dt.view.Width()/2, 0)
+	})
+	waitFor(t, "the toolbar at the edge", func() bool { return !hidden() })
+
+	// At actual size the edge is the scroll area's.
+	mainthread.Wait(func() { dt.setViewMode(viewActual); dt.barTimer.Start(1) })
+	waitFor(t, "the toolbar to hide again", hidden)
+	mainthread.Wait(func() { move(dt.scroll.Viewport(), dt.w.Width()/2, 0) })
+	waitFor(t, "the toolbar around the screen", func() bool { return !hidden() })
+
+	mainthread.Wait(func() {
+		dt.setViewMode(viewFit)
+		dt.pinBtn.Click()
+		settle()
+		if hidden() || dt.barTimer.IsActive() || dt.bar.Height() > dt.scroll.Y() || dt.view.Width() != dt.w.Window().Width() {
+			t.Error("the pinned toolbar is not above the screen")
+		}
+		dt.pinBtn.Click()
+		dt.barTimer.Start(1)
+	})
+	waitFor(t, "the unpinned toolbar to hide", hidden)
+
+	// Lost, the status and Reconnect show, and stay.
+	mainthread.Wait(func() { go dt.sess.Close() })
+	waitFor(t, "the end", func() bool { return !dt.live })
+	mainthread.Wait(func() {
+		dt.barTick()
+		if hidden() || !dt.reconnect.IsVisible() {
+			t.Error("the toolbar is hidden with no screen")
+		}
+		dt.fullBtn.Click()
+		settle()
+		if hidden() || dt.pinBtn.IsVisible() || dt.bar.Height() > dt.scroll.Y() || desktopMargins.ContentsMargins().Left() != margin || tabs.DocumentMode() {
+			t.Error("leaving fullscreen did not put the window back")
+		}
+	})
+}
