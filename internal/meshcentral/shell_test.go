@@ -195,6 +195,83 @@ func TestShellEndsWithControl(t *testing.T) {
 	}
 }
 
+// Keys typed before the device joins reach the agent after the protocol
+// number, which it takes the first message that isn't options for. Closing the
+// tab meanwhile still ends the session.
+func TestShellKeysBeforeStart(t *testing.T) {
+	join, got := make(chan struct{}), make(chan string, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		go func() {
+			<-join
+			ws.WriteMessage(websocket.TextMessage, []byte("c"))
+		}()
+		for {
+			_, b, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			if b[0] != '{' {
+				got <- string(b)
+			}
+		}
+	}))
+	defer server.Close()
+	start := func() (chan []byte, chan bool) {
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input, ended := make(chan []byte), make(chan bool, 1)
+		go func() {
+			closed, _ := runShellSession(conn, 1, false, input, io.Discard, func() (int, int) { return 80, 24 }, nil, SessionEvents{})
+			ended <- closed
+		}()
+		return input, ended
+	}
+	waitClosed := func(ended chan bool) {
+		t.Helper()
+		select {
+		case closed := <-ended:
+			if !closed {
+				t.Error("the session didn't end by its input")
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("the session didn't end")
+		}
+	}
+
+	input, ended := start()
+	input <- []byte("x")
+	close(input)
+	waitClosed(ended)
+
+	input, ended = start()
+	input <- []byte("l")
+	input <- []byte("s")
+	close(join)
+	for _, want := range []string{"1", "ls"} {
+		select {
+		case b := <-got:
+			if b != want {
+				t.Fatalf("the agent got %q, want %q", b, want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("the agent didn't get %q", want)
+		}
+	}
+	input <- []byte("\r")
+	if b := <-got; b != "\r" {
+		t.Errorf("the agent got %q after the start", b)
+	}
+	close(input)
+	waitClosed(ended)
+}
+
 // The agent is told to join at the path of the server's domain, whatever path
 // the profile reaches the server by.
 func TestTunnelPath(t *testing.T) {

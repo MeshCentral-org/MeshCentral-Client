@@ -214,6 +214,7 @@ func runShellSession(wsConn *websocket.Conn, protocol int, ask bool, input <-cha
 	}
 
 	quit := make(chan struct{})
+	ready := make(chan struct{}) // closed once started
 	var sessErr error
 	var wg sync.WaitGroup
 
@@ -256,12 +257,17 @@ func runShellSession(wsConn *websocket.Conn, protocol int, ask bool, input <-cha
 					sessErr = err
 					return
 				}
-				started.Store(true)
+				if !started.Swap(true) {
+					close(ready)
+				}
 				sendSize() // in case it changed since the options
 			}
 		}
 	})
 
+	// Keys typed before the session started wait for it: the agent would take
+	// them for the protocol number and never start one.
+	var early []byte
 	inputClosed := false
 loop:
 	for {
@@ -270,11 +276,20 @@ loop:
 			break loop
 		case <-resize:
 			sendSize()
+		case <-ready:
+			ready = nil
+			if len(early) > 0 && write(websocket.BinaryMessage, early) != nil {
+				break loop
+			}
 		case b, ok := <-input:
 			if !ok {
 				write(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, `{"ctrlChannel":"102938","type":"close"}`))
 				inputClosed = true
 				break loop
+			}
+			if ready != nil {
+				early = append(early, b...)
+				continue
 			}
 			if err := write(websocket.BinaryMessage, b); err != nil {
 				break loop
