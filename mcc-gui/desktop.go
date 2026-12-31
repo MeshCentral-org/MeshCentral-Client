@@ -374,7 +374,7 @@ func (dt *desktopTab) build() {
 	dt.fullBtn.OnToggled(dt.fullscreen)
 	dt.icons = append(dt.icons, func() {
 		if dt.fullBtn.IsChecked() {
-			dt.fullBtn.SetIcon(icon("compress"))
+			dt.fullBtn.SetIcon(buttonIcon("compress"))
 		}
 	})
 	dt.windowBtn = button("Separate window", "arrow-up-right-from-square", tip("Separate window", "Move the desktop out of its tab"))
@@ -706,10 +706,10 @@ func (dt *desktopTab) barTick() {
 // watched.
 func (dt *desktopTab) inputLook() {
 	if dt.inputBtn.IsChecked() {
-		dt.inputBtn.SetIcon(icon("computer-mouse"))
+		dt.inputBtn.SetIcon(buttonIcon("computer-mouse"))
 		dt.inputBtn.SetToolTip(tip("Control", "The mouse and keyboard go to the device. Click for view only"))
 	} else {
-		dt.inputBtn.SetIcon(icon("eye"))
+		dt.inputBtn.SetIcon(buttonIcon("eye"))
 		more := "Nothing typed or clicked reaches the device. Click to take control"
 		if why := dt.d.Lacks(meshcentral.FeatControl); why != "" {
 			more = notAvailable(why)

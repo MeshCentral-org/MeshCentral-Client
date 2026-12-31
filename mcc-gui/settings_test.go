@@ -150,6 +150,69 @@ func TestIconContrast(t *testing.T) {
 	})
 }
 
+// Checked buttons' icons read on whatever the style fills those with, dark or
+// light: Windows 11 takes the system's accent. A style sheet stands in for it.
+func TestCheckedIconContrast(t *testing.T) {
+	ui(t, func() {
+		defer func() {
+			qt.QCoreApplication_Instance().SetProperty("styleSheet", qt.NewQVariant11(""))
+			setPref("theme", "")
+			applyTheme()
+		}()
+		for _, theme := range []string{"light", "dark"} {
+			setPref("theme", theme)
+			applyTheme()
+			for _, fill := range []string{"", "#16204b", "#000000", "#0078d4", "#ff8c00", "#4cc2ff", "#ffffff"} {
+				sheet := ""
+				if fill != "" {
+					sheet = "QPushButton:checked { border: 0; background: " + fill + " }"
+				}
+				qt.QCoreApplication_Instance().SetProperty("styleSheet", qt.NewQVariant11(sheet))
+				resetIcons()
+				ic := buttonIcon("keyboard")
+				b := qt.NewQPushButton2()
+				b.SetCheckable(true)
+				b.SetChecked(true)
+				b.Resize(48, 32)
+				bg := b.Grab().ToImage().PixelColor(24, 16)
+				b.Delete()
+				if fill != "" && bg.Name() != fill {
+					t.Errorf("%s: checked button drawn in %s, want %s", theme, bg.Name(), fill)
+				}
+				if c := contrast(iconColor(ic.Pixmap8(16, 16, qt.QIcon__Normal, qt.QIcon__On)), bg); c < 3 {
+					t.Errorf("%s, checked in %s: icon %.1f:1", theme, bg.Name(), c)
+				}
+				for _, mode := range []qt.QIcon__Mode{qt.QIcon__Normal, qt.QIcon__Disabled} {
+					off, plain := iconColor(ic.Pixmap8(16, 16, mode, qt.QIcon__Off)), iconColor(icon("keyboard").Pixmap7(16, 16, mode))
+					if off.Name() != plain.Name() {
+						t.Errorf("%s, checked in %s: unchecked icon %s in mode %d, want %s", theme, bg.Name(), off.Name(), mode, plain.Name())
+					}
+				}
+			}
+		}
+	})
+}
+
+// The system's accent is drawn as it is where it reads on a list, else moved
+// towards the text.
+func TestReadable(t *testing.T) {
+	ui(t, func() {
+		for _, dark := range []bool{false, true} {
+			pal := fusionPalette(dark)
+			for _, accent := range []string{"#16204b", "#000000", "#0078d4", "#ff8c00", "#ffff00", "#ffffff"} {
+				in := qt.NewQColor6(accent)
+				out, base := readable(in, pal), pal.ColorWithCr(qt.QPalette__Base)
+				if c := contrast(out, base); c < 3 {
+					t.Errorf("dark %v: %s became %s, %.1f:1", dark, accent, out.Name(), c)
+				}
+				if contrast(in, base) >= 3 && out.Name() != accent {
+					t.Errorf("dark %v: %s reads but became %s", dark, accent, out.Name())
+				}
+			}
+		}
+	})
+}
+
 // lowContrastIcons lists the enabled buttons, tabs and combo items under w
 // whose icon is under 3:1 against their background.
 func lowContrastIcons(w *qt.QWidget) []string {

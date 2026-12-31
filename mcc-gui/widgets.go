@@ -99,9 +99,9 @@ func paintRow(p *qt.QPainter, r *qt.QRect, pal *qt.QPalette, selected bool, d ro
 	drawText(p, x0, tb, title)
 	if badgeW > 0 {
 		// The system's accent, white on the selected row like the rest.
-		c := pal.ColorWithCr(qt.QPalette__Highlight)
-		if selected {
-			c = fg
+		c := fg
+		if !selected {
+			c = readable(pal.ColorWithCr(qt.QPalette__Highlight), pal)
 		}
 		bx := x0 + ft.HorizontalAdvance(title) + 2*rowPad
 		iy := tb - (ft.Ascent()-ft.Descent())/2 - float64(badgeIcon)/2 // centered on the title
@@ -148,19 +148,24 @@ func selectionColors(pal *qt.QPalette, r *qt.QRect, paintBg func(*qt.QPainter)) 
 	if highlightOK != nil || r.Width() <= 0 || r.Height() <= 0 {
 		return highlightOK == nil || *highlightOK
 	}
-	img := qt.NewQImage3(r.Width(), r.Height(), qt.QImage__Format_ARGB32_Premultiplied)
-	defer img.Delete()
-	img.FillWithColor(pal.ColorWithCr(qt.QPalette__Base))
-	p := qt.NewQPainter2(img.QPaintDevice)
-	p.Translate2(float64(-r.X()), float64(-r.Y()))
-	paintBg(p)
-	p.End()
-	p.Delete()
-	bg := img.PixelColor(r.Width()/2, r.Height()/2)
+	bg := drawnColor(r, pal.ColorWithCr(qt.QPalette__Base), paintBg)
 	hl, text := contrast(bg, pal.ColorWithCr(qt.QPalette__HighlightedText)), contrast(bg, pal.ColorWithCr(qt.QPalette__Text))
 	ok := hl >= min(text, 3) // readable, or at least not worse than the text color
 	highlightOK = &ok
 	return ok
+}
+
+// drawnColor is the color in the middle of r after paint, over bg.
+func drawnColor(r *qt.QRect, bg *qt.QColor, paint func(*qt.QPainter)) *qt.QColor {
+	img := qt.NewQImage3(r.Width(), r.Height(), qt.QImage__Format_ARGB32_Premultiplied)
+	defer img.Delete()
+	img.FillWithColor(bg)
+	p := qt.NewQPainter2(img.QPaintDevice)
+	p.Translate2(float64(-r.X()), float64(-r.Y()))
+	paint(p)
+	p.End()
+	p.Delete()
+	return img.PixelColor(r.Width()/2, r.Height()/2)
 }
 
 // selectionDelegate sets a delegate on view that paints items as the stock
@@ -210,6 +215,31 @@ func selectionDelegate(view *qt.QAbstractItemView, paint func(p *qt.QPainter, op
 func contrast(a, b *qt.QColor) float64 {
 	la, lb := luminance(a), luminance(b)
 	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
+// readableColors caches readable's, by the color, text and base. Rows ask for
+// them on every paint.
+var readableColors = map[[3]uint32]*qt.QColor{}
+
+// readable is c, moved towards pal's text color until it has WCAG's 3:1 for
+// graphics on pal's base. For colors that aren't the app's to choose, like
+// the system's accent.
+func readable(c *qt.QColor, pal *qt.QPalette) *qt.QColor {
+	text, base := pal.ColorWithCr(qt.QPalette__Text), pal.ColorWithCr(qt.QPalette__Base)
+	k := [3]uint32{colorRGB(c), colorRGB(text), colorRGB(base)}
+	if r, ok := readableColors[k]; ok {
+		return r
+	}
+	mix := func(a, b int) int { return a + (b-a)/10 }
+	r := qt.NewQColor10(c)
+	for range 20 {
+		if contrast(r, base) >= 3 {
+			break
+		}
+		r.SetRgb(mix(r.Red(), text.Red()), mix(r.Green(), text.Green()), mix(r.Blue(), text.Blue()))
+	}
+	readableColors[k] = r
+	return r
 }
 
 func luminance(c *qt.QColor) float64 {
@@ -300,7 +330,7 @@ func tabButton(icons *[]func(), text, iconName, tip string) *qt.QPushButton {
 		b.SetAccessibleName(text)
 	}
 	if iconName != "" {
-		set := func() { b.SetIcon(icon(iconName)) }
+		set := func() { b.SetIcon(buttonIcon(iconName)) }
 		set()
 		*icons = append(*icons, set)
 	}

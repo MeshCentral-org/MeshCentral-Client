@@ -375,12 +375,13 @@ func (dv *detailsTab) drawPower() (*qt.QPixmap, int) {
 	// Online in the system's accent color, asleep a lighter one, the others
 	// gray, so they go with any accent.
 	bg, text := colorRGB(base), colorRGB(pal.ColorWithCr(qt.QPalette__Text))
-	accent := colorRGB(pal.ColorWithCr(qt.QPalette__Highlight))
+	accentColor := pal.ColorWithCr(qt.QPalette__Highlight)
 	if runtime.GOOS == "darwin" && qt.QLibraryInfo_Version().MinorVersion() >= 6 {
 		// Highlight is a pale one there. QPalette::Accent came after the Qt
 		// 6.4 the bindings are made for.
-		accent = colorRGB(pal.ColorWithCr(qt.QPalette__ColorRole(21)))
+		accentColor = pal.ColorWithCr(qt.QPalette__ColorRole(21))
 	}
+	accent := colorRGB(readable(accentColor, pal))
 	gray := blend(text, bg)
 	colors := []*qt.QColor{}
 	kindOf := map[int]int{}

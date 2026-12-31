@@ -60,16 +60,83 @@ func icon(name string) *qt.QIcon {
 		{qt.QIcon__Disabled, qt.QPalette__Disabled, qt.QPalette__WindowText},
 		{qt.QIcon__Selected, qt.QPalette__Active, qt.QPalette__HighlightedText},
 	} {
-		c := pal.Color(m.cg, m.role)
-		tint := color.NRGBA{uint8(c.Red()), uint8(c.Green()), uint8(c.Blue()), 0xff}
-		for _, s := range iconSizes {
-			pm := pixmapPNG(rasterize(src, s, tint))
-			ic.AddPixmap2(pm, m.mode)
-			pm.Delete()
-		}
+		addPixmaps(ic, src, pal.Color(m.cg, m.role), m.mode, qt.QIcon__Off)
 	}
 	iconCache[name] = ic
 	return ic
+}
+
+// addPixmaps adds src in color c to ic, a pixmap per size.
+func addPixmaps(ic *qt.QIcon, src []byte, c *qt.QColor, mode qt.QIcon__Mode, state qt.QIcon__State) {
+	tint := color.NRGBA{uint8(c.Red()), uint8(c.Green()), uint8(c.Blue()), 0xff}
+	for _, s := range iconSizes {
+		pm := pixmapPNG(rasterize(src, s, tint))
+		ic.AddPixmap3(pm, mode, state)
+		pm.Delete()
+	}
+}
+
+// buttonIcon is icon for buttons that aren't flat, with pixmaps for the
+// checked state in a color that reads on the style's checked background.
+func buttonIcon(name string) *qt.QIcon {
+	k := name + " button"
+	if ic, ok := iconCache[k]; ok {
+		return ic
+	}
+	ic := qt.NewQIcon3(icon(name))
+	src, _ := iconFiles.ReadFile("icons/" + name + ".svg") // icon panics without it
+	addPixmaps(ic, src, checkedColor(), qt.QIcon__Normal, qt.QIcon__On)
+	// Else Qt grays the checked one for a checked button that's disabled.
+	pal := qt.QGuiApplication_Palette()
+	addPixmaps(ic, src, pal.Color(qt.QPalette__Disabled, qt.QPalette__WindowText), qt.QIcon__Disabled, qt.QIcon__On)
+	iconCache[k] = ic
+	return ic
+}
+
+// checkedIconColor caches checkedColor's.
+var checkedIconColor *qt.QColor
+
+// checkedColor is the text color or the base's, whichever reads better on a
+// checked button. Styles fill those with the system's accent (Windows 11), a
+// gray (Fusion), or the accent only in the active window (macOS), so it's
+// judged by what the style draws, in both.
+func checkedColor() *qt.QColor {
+	if checkedIconColor != nil {
+		return checkedIconColor
+	}
+	pal := qt.QGuiApplication_Palette()
+	b := qt.NewQPushButton2()
+	defer b.Delete()
+	b.EnsurePolished()
+	opt := qt.NewQStyleOptionButton()
+	defer opt.Delete()
+	opt.InitFrom(b.QWidget)
+	opt.SetStyleObject(nil) // no fading in
+	r := qt.NewQRect4(0, 0, 48, 32)
+	defer r.Delete()
+	opt.SetRect(*r)
+	// Copies, the palette's own go with it.
+	text, base := qt.NewQColor10(pal.ColorWithCr(qt.QPalette__WindowText)), qt.NewQColor10(pal.ColorWithCr(qt.QPalette__Base))
+	onText, onBase := 21.0, 21.0 // the worse of the two windows'
+	for _, active := range []bool{true, false} {
+		state, cg := qt.QStyle__State_Enabled|qt.QStyle__State_On, qt.QPalette__Inactive
+		if active {
+			state, cg = state|qt.QStyle__State_Active, qt.QPalette__Active
+		}
+		opt.SetState(state)
+		p := b.Palette()
+		p.SetCurrentColorGroup(cg)
+		opt.SetPalette(*p)
+		bg := drawnColor(r, pal.ColorWithCr(qt.QPalette__Window), func(p *qt.QPainter) {
+			b.Style().DrawControl(qt.QStyle__CE_PushButtonBevel, opt.QStyleOption, p, b.QWidget)
+		})
+		onText, onBase = min(onText, contrast(text, bg)), min(onBase, contrast(base, bg))
+	}
+	checkedIconColor = text
+	if onBase > onText {
+		checkedIconColor = base
+	}
+	return checkedIconColor
 }
 
 // rowPixmaps holds the icons at the row size, rows paint them all the time.
@@ -122,20 +189,12 @@ var osColors = map[string]string{
 
 var osPixmaps = map[string]*qt.QPixmap{}
 
-// osPixmap is an OS icon in its color for a list row. Some are too light for
-// a light list, those go towards the text color until they read.
+// osPixmap is an OS icon in its color for a list row, some are too light for
+// a light list.
 func osPixmap(name string, pal *qt.QPalette) *qt.QPixmap {
 	pm, ok := osPixmaps[name]
 	if !ok {
-		c, text, base := qt.NewQColor6(osColors[name]), pal.ColorWithCr(qt.QPalette__Text), pal.ColorWithCr(qt.QPalette__Base)
-		mix := func(a, b int) int { return a + (b-a)/10 }
-		for range 20 {
-			if contrast(c, base) >= 3 {
-				break
-			}
-			c = qt.NewQColor3(mix(c.Red(), text.Red()), mix(c.Green(), text.Green()), mix(c.Blue(), text.Blue()))
-		}
-		pm = tintedPixmap(name, rowIconSize, c)
+		pm = tintedPixmap(name, rowIconSize, readable(qt.NewQColor6(osColors[name]), pal))
 		osPixmaps[name] = pm
 	}
 	return pm
@@ -147,6 +206,8 @@ func resetIcons() {
 		ic.Delete()
 	}
 	clear(iconCache)
+	checkedIconColor = nil
+	clear(readableColors)
 	clear(rowPixmaps) // freed by their finalizers
 	clear(tinted)
 	clear(osPixmaps)
