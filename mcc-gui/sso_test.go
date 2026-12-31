@@ -32,6 +32,7 @@ func TestRouterLinkLogin(t *testing.T) {
 			ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"close","cause":"noauth"}`))
 			return
 		}
+		ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"userinfo","userinfo":{"_id":"user//~oidc:1234","name":"John Doe"}}`))
 		ws.WriteMessage(websocket.TextMessage, []byte(`{"action":"authcookie","cookie":"c2","rcookie":"r"}`))
 		for {
 			_, msg, err := ws.ReadMessage()
@@ -80,6 +81,10 @@ func TestRouterLinkLogin(t *testing.T) {
 			done = true
 			if session.profile != "sso" || pendingLink != "" {
 				t.Errorf("logged in with profile %q, pending link %q", session.profile, pendingLink)
+			}
+			// The profile has no user, the server says who it is.
+			if want := "John Doe @ " + host; statusLabel.Text() != want || !strings.Contains(statusLabel.ToolTip(), "as John Doe with single sign-on") {
+				t.Errorf("status %q, tooltip %q, want %q", statusLabel.Text(), statusLabel.ToolTip(), want)
 			}
 			for _, w := range qt.QApplication_TopLevelWidgets() {
 				if w.IsVisible() && (w.WindowTitle() == "Single sign-on" || w.WindowTitle() == "Error") {

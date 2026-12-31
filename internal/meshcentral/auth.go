@@ -93,6 +93,8 @@ func StartSocketAs(p config.Profile) error {
 	settings.Password = p.Password
 	settings.ServerURL = "wss://" + p.Server + "/meshrelay.ashx"
 	settings.initialAuthDone = false
+	ownUserID.Store("") // an earlier session's, the server sends this one's
+	ownUserName.Store("")
 
 	urlStr := strings.Replace(settings.ServerURL, "meshrelay.ashx", "control.ashx", 1)
 

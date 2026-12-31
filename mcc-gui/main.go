@@ -1055,10 +1055,13 @@ func connect(insecure bool) {
 			id = session.id
 			session.profile, session.insecure, session.loading = name, insecure, true
 			setPref("lastProfile", name)
-			as := "as " + p.Username
-			connectedStatus = p.Username + " @ " + p.Server
-			if p.SSO {
+			user := cmp.Or(meshcentral.SignedInUser(), p.Username)
+			as := "as " + user
+			connectedStatus = user + " @ " + p.Server
+			if user == "" {
 				as, connectedStatus = "with single sign-on", p.Server
+			} else if p.SSO {
+				as += " with single sign-on"
 			}
 			showStatus(connectedStatus)
 			setPlainToolTip(statusLabel.QWidget, fmt.Sprintf("Connected to %s %s (profile %s)", p.Server, as, name))

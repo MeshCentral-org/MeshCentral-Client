@@ -77,6 +77,35 @@ func TestSessions(t *testing.T) {
 	}
 }
 
+// Single sign-on accounts have the provider's ID in theirs, the name is in
+// the userinfo.
+func TestSignedInUser(t *testing.T) {
+	defer ownUserID.Store("")
+	defer ownUserName.Store("")
+
+	mine := Session{"Terminal", "user//~oidc:1234", 1}
+	for _, c := range []struct{ info, user, session string }{
+		{`{"_id":"user//~oidc:1234","name":"Alice Doe","email":"alice@example.com"}`, "Alice Doe", "Alice Doe"},
+		{`{"_id":"user//~oidc:1234","name":null,"email":"alice@example.com"}`, "alice@example.com", "alice@example.com"},
+		{`{"_id":"user//~oidc:1234","name":null}`, "", "~oidc:1234"},
+	} {
+		var info map[string]interface{}
+		if err := json.Unmarshal([]byte(c.info), &info); err != nil {
+			t.Fatal(err)
+		}
+		handleUserInfoCommand(map[string]interface{}{"userinfo": info})
+		if got := SignedInUser(); got != c.user {
+			t.Errorf("%s: signed in as %q, want %q", c.info, got, c.user)
+		}
+		if name, own := mine.UserName(); name != c.session || !own {
+			t.Errorf("%s: own session = %q, %v, want %q", c.info, name, own, c.session)
+		}
+	}
+	if name, own := (Session{"Terminal", "user//~oidc:5678", 1}).UserName(); name != "~oidc:5678" || own {
+		t.Errorf("other user's session = %q, %v", name, own)
+	}
+}
+
 func TestSessionEvents(t *testing.T) {
 	var got []NodeEvent
 	OnNodeEvent = func(e NodeEvent) { got = append(got, e) }
@@ -98,6 +127,7 @@ func TestSessionEvents(t *testing.T) {
 		}
 	}
 	defer ownUserID.Store("")
+	defer ownUserName.Store("")
 
 	if me, _ := ownUserID.Load().(string); me != "user//alice" {
 		t.Errorf("own user ID = %q", me)

@@ -52,16 +52,30 @@ func parseSessions(v interface{}) []Session {
 	return out
 }
 
-// ownUserID is the signed-in user's ID, from the server's userinfo.
-var ownUserID atomic.Value
+// ownUserID and ownUserName are the signed-in user's, from the server's
+// userinfo.
+var ownUserID, ownUserName atomic.Value
 
 func handleUserInfoCommand(command map[string]interface{}) {
 	ownUserID.Store(str(get(command, "userinfo", "_id")))
+	name := str(get(command, "userinfo", "name"))
+	if name == "" { // the single sign-on provider gave none
+		name = str(get(command, "userinfo", "email"))
+	}
+	ownUserName.Store(name)
+}
+
+// SignedInUser is the signed-in user's name as the server has it, also for
+// single sign-on and login tokens, whose profiles don't. "" if it has none.
+func SignedInUser() string {
+	name, _ := ownUserName.Load().(string)
+	return name
 }
 
 // UserName is the session's user name, a guest's after the name of the
 // user who shared the link, as the web UI shows it. own is true for the
-// signed-in user's own sessions, from any app.
+// signed-in user's own sessions, from any app. Other users' names are the
+// ones in their IDs, for single sign-on accounts the provider's ID.
 func (s Session) UserName() (name string, own bool) {
 	parts := strings.SplitN(s.User, "/", 4)
 	if len(parts) < 3 {
@@ -69,6 +83,9 @@ func (s Session) UserName() (name string, own bool) {
 	}
 	me, _ := ownUserID.Load().(string)
 	name, own = parts[2], strings.Join(parts[:3], "/") == me
+	if n := SignedInUser(); own && n != "" {
+		name = n
+	}
 	if len(parts) == 4 && strings.HasPrefix(parts[3], "guest:") {
 		if g, err := base64.StdEncoding.DecodeString(parts[3][6:]); err == nil {
 			name += " - " + string(g)
